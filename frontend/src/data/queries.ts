@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, client } from './client';
-import type { AnalysisBundle, AnalysisResult, CarbonSeries, ChangeEvent, ExplanationFacts, QuickScan, QuickScanSeason, StudyArea } from './contracts';
+import type { AnalysisBundle, AnalysisResult, CarbonSeries, ChangeEvent, ExplanationFacts, LulcChange, LulcMap, QuickScan, QuickScanSeason, StudyArea } from './contracts';
 import { selectCandidate, useUi } from '../state/store';
 import { DEFAULT_ANALYSIS_WINDOW } from '../lib/time';
 import { pollDelay } from '../lib/poll';
@@ -52,6 +52,50 @@ export function useRunQuickScan(aoi: string | null, year: number | null, season:
     if (!aoi) return null;
     const doc = await client.runQuickScan(aoi, year, season);
     qc.setQueryData(quickScanKey(aoi, year, season), doc);
+    return doc;
+  };
+}
+
+/** Land-cover method (classes, colours, year range, limits). */
+export const useLulcConfig = () => useQuery({ queryKey: ['lulc-config'], queryFn: () => client.lulcConfig(), staleTime: Infinity, retry: 1 });
+
+/** Land-cover map of an area and year. Read-only: polls while PROCESSING; `useRunLulc` starts it. */
+export const lulcKey = (aoi: string | null, year: number | null) => ['lulc', aoi, year] as const;
+export const useLulc = (aoi: string | null, year: number | null) => {
+  const backend = useHealth().data?.backend;
+  return useQuery({
+    queryKey: lulcKey(aoi, year),
+    queryFn: aoi && year && backend !== false ? () => client.lulc(aoi, year) : skipToken,
+    staleTime: (q) => (q.state.data?.status === 'READY' ? Infinity : 0),
+    refetchInterval: (q) => (q.state.data?.status === 'PROCESSING' ? pollDelay(q.state.dataUpdateCount) : false),
+    retry: false,
+  });
+};
+
+export function useRunLulc() {
+  const qc = useQueryClient();
+  return async (aoi: string, year: number): Promise<LulcMap> => {
+    const doc = await client.lulc(aoi, year, true);
+    qc.setQueryData(lulcKey(aoi, year), doc);
+    return doc;
+  };
+}
+
+export const lulcChangeKey = (aoi: string | null, from: number | null, to: number | null) => ['lulc-change', aoi, from, to] as const;
+export const useLulcChange = (aoi: string | null, from: number | null, to: number | null) =>
+  useQuery({
+    queryKey: lulcChangeKey(aoi, from, to),
+    queryFn: aoi && from && to && from < to ? () => client.lulcChange(aoi, from, to) : skipToken,
+    staleTime: (q) => (q.state.data?.status === 'READY' ? Infinity : 0),
+    refetchInterval: (q) => (q.state.data?.status === 'PROCESSING' ? pollDelay(q.state.dataUpdateCount) : false),
+    retry: false,
+  });
+
+export function useRunLulcChange() {
+  const qc = useQueryClient();
+  return async (aoi: string, from: number, to: number): Promise<LulcChange> => {
+    const doc = await client.lulcChange(aoi, from, to, true);
+    qc.setQueryData(lulcChangeKey(aoi, from, to), doc);
     return doc;
   };
 }

@@ -9,7 +9,7 @@
 import type {
   AnalysisEnvelope, AnalysisResult, AreaContext, AoiGeometry, AoiPreview, Basemaps, Explanation, ExplanationFacts,
   AnalysisHistory, AnalysisJob, ChatReply, ChatStage, ChatTurn, FeaturedSummaryItem, ImageryAvailability, ImageryDecision, LayerCatalog, StudyArea, SearchResult, StudyAreaIndex, SystemHealth,
-  QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer,
+  QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer, LulcConfig, LulcMap, LulcChange,
 } from './contracts';
 import { geometryAreaKm2, geometryBbox, geometryCentroid } from '../lib/geo';
 
@@ -261,6 +261,21 @@ export const client = {
   quickScanCompare(id: string, from: number, to: number, season: QuickScanSeason | null): Promise<QuickScanCompare> {
     const q = new URLSearchParams({ from: String(from), to: String(to), ...(season ? { season } : {}) });
     return request<QuickScanCompare>(`${API}/quickscan/${encodeURIComponent(id)}/compare?${q}`, { timeoutMs: 15000 });
+  },
+
+  /** Land-cover method (classes, years, limits, agreement wording). */
+  lulcConfig(): Promise<LulcConfig> {
+    return request<LulcConfig>(`${API}/lulc-config`, { timeoutMs: 15000 });
+  },
+
+  /** Any-city land-cover map of an area and year — GET never starts Earth Engine work; run = POST (background job). */
+  lulc(id: string, year: number, run = false): Promise<LulcMap> {
+    return request<LulcMap>(`${API}/lulc/${encodeURIComponent(id)}?year=${year}`, run ? { method: 'POST', timeoutMs: 30000 } : { timeoutMs: 15000 });
+  },
+
+  /** Class transitions between two stored land-cover maps — GET never computes; run = POST. */
+  lulcChange(id: string, from: number, to: number, run = false): Promise<LulcChange> {
+    return request<LulcChange>(`${API}/lulc/${encodeURIComponent(id)}/change?from=${from}&to=${to}`, run ? { method: 'POST', timeoutMs: 30000 } : { timeoutMs: 15000 });
   },
 
   /** Estimated carbon per ESA CCI epoch: GET never computes; run = POST (one Earth Engine request). */

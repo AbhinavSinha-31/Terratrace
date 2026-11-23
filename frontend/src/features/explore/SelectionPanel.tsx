@@ -1,9 +1,9 @@
 import { useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Eraser, Hexagon, SquareDashed, Trees } from 'lucide-react';
+import { ArrowRight, Eraser, Hexagon, Map as MapIcon, SquareDashed, Trees } from 'lucide-react';
 import { client } from '../../data/client';
-import { useAreaContext, useCandidateRegistration, useHealth } from '../../data/queries';
+import { useAreaContext, useCandidateRegistration, useHealth, useLulcConfig } from '../../data/queries';
 import { fmtShare } from '../../lib/format';
 import { selectCandidate, useAnalysisWindow, useUi } from '../../state/store';
 import { geometryAreaKm2, geometryCentroid, fmtLatLon } from '../../lib/geo';
@@ -48,6 +48,30 @@ function SelectionReference() {
         </>
       )}
       <div className="mt-1.5 text-[9.5px] leading-snug text-ink-4">Not a TerraTrace result · not current forest cover</div>
+    </div>
+  );
+}
+
+/**
+ * "Map land cover": opens the area's Land tab WITHOUT running the forest analysis, so a whole city up to the land-cover
+ * limit (backend/config.toml [lulc] max_aoi_km2) can be mapped even when it is above the forest-analysis limit.
+ */
+function LandCoverAction({ selection, area }: { selection: NonNullable<ReturnType<typeof selectCandidate>>; area: number }) {
+  const reg = useCandidateRegistration();
+  const cfg = useLulcConfig().data;
+  const max = cfg?.max_aoi_km2 ?? 3000;
+  const tooLarge = area > max;
+  const open = () => {
+    if (!reg.data) return;
+    const ui = useUi.getState();
+    ui.openAnalysis(reg.data.id, { name: selection.name ?? reg.data.name, geometry: selection.geometry, run: false });
+    ui.setTab('land');
+  };
+  return (
+    <div data-testid="map-land-cover">
+      <Button variant="secondary" block disabled={!reg.data || tooLarge} onClick={open} icon={<MapIcon size={15} />}>Map land cover</Button>
+      {tooLarge && <p className="mt-1.5 text-[11px] leading-snug text-warn">Land-cover maps are limited to {max.toLocaleString()} km²; this area is {area.toLocaleString('en-US', { maximumFractionDigits: 0 })} km². Pick a smaller administrative area or draw part of it.</p>}
+      {reg.isError && !tooLarge && <p className="mt-1.5 text-[11px] leading-snug text-warn">This area could not be registered{(reg.error as Error)?.message ? `: ${(reg.error as Error).message}` : '.'}</p>}
     </div>
   );
 }
@@ -154,6 +178,7 @@ function SelectionPanelBody({ selection }: { selection: NonNullable<ReturnType<t
         >
           {eeReady || !health ? 'Analyze forest change' : 'Open area · imagery only'}
         </Button>
+        <LandCoverAction selection={selection} area={area} />
         <div className="flex items-center justify-between">
           <Badge tone={eeReady ? 'forest' : 'warn'}>{eeReady ? 'Earth Engine ready' : 'Analysis unavailable'}</Badge>
           <div className="flex gap-1">

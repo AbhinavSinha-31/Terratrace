@@ -7,7 +7,7 @@ import type { SearchResult } from '../../data/contracts';
 import { useStudyAreas } from '../../data/queries';
 import { selectCandidate, useUi } from '../../state/store';
 import { useMapRegistry } from '../map/registry';
-import { bboxAreaKm2, bboxPolygon, squareAround } from '../../lib/geo';
+import { bboxAreaKm2, bboxPolygon, geometryAreaKm2, squareAround } from '../../lib/geo';
 import { Tooltip } from '../../design';
 
 /**
@@ -16,6 +16,8 @@ import { Tooltip } from '../../design';
  * so a search never selects an area that cannot be analysed. Navigation is never limited.
  */
 const MAX_DIRECT_KM2 = 1500;
+/** Largest searched outline selected as-is: the land-cover limit (backend/config.toml [lulc] max_aoi_km2). */
+const MAX_BOUNDARY_KM2 = 3000;
 
 export function selectSearchResult(r: SearchResult) {
   const ui = useUi.getState();
@@ -23,6 +25,12 @@ export function selectSearchResult(r: SearchResult) {
   ui.setPhase('explore');
   if (r.bbox) ui.requestCamera({ kind: 'bbox', bbox: r.bbox });
   else ui.requestCamera({ kind: 'point', point: r.center });
+  // A place with an OpenStreetMap outline (a city, district…) is selected by that outline when it fits the land-cover
+  // limit, so the whole city can be mapped; the backend still checks every limit and says why when one is exceeded.
+  if (r.boundary && geometryAreaKm2(r.boundary) <= MAX_BOUNDARY_KM2) {
+    ui.setSelection({ geometry: r.boundary, source: 'search', name: r.name, point: r.center });
+    return;
+  }
   // A region small enough is selected as-is; large regions get a 20 km sample square at their centre.
   const small = r.bbox && bboxAreaKm2(r.bbox) <= MAX_DIRECT_KM2 && r.kind !== 'coordinates';
   ui.setSelection({

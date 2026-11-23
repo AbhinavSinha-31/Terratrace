@@ -10,6 +10,8 @@ export type ImageryMode = 'sentinel' | 'hires';
 export type PanelTab = 'overview' | 'events' | 'land' | 'ask';
 export type SheetSnap = 'peek' | 'half' | 'full';
 export type DrawTool = 'rect' | 'polygon' | null;
+/** Land-cover view of one area (see `lulc` in the store). */
+export interface LulcView { aoi: string | null; year: number | null; from: number | null; layer: 'lulc' | 'confidence' | 'change' | null; opacity: number }
 
 export interface LayerToggles {
   satellite: boolean;
@@ -181,6 +183,10 @@ interface UiState {
    *  changes, so a season picked for one area never carries over to another. */
   quickScan: { aoi: string | null; year: number | null; season: QuickScanSeason | null; layer: QuickScanLayer['id'] | null };
   setQuickScan(p: Partial<{ aoi: string | null; year: number | null; season: QuickScanSeason | null; layer: QuickScanLayer['id'] | null }>): void;
+  /** Any-city land cover of ONE area: the map year shown, the earlier year it is compared with (change), the one visible
+   *  land-cover layer (null = none) and its opacity. Reset when the area changes. */
+  lulc: LulcView;
+  setLulc(p: Partial<LulcView>): void;
   setForestOpacity(v: number): void;
   setSelection(s: Selection | null): void;
   setDrawTool(t: DrawTool): void;
@@ -427,6 +433,8 @@ export const useUi = create<UiState>((set, get) => ({
   setContextLayer: (id, on) => set((s) => ({ contextLayers: { ...s.contextLayers, [id]: on } })),
   quickScan: { aoi: null, year: null, season: null, layer: null },
   setQuickScan: (p) => set((s) => ({ quickScan: { ...s.quickScan, ...p } })),
+  lulc: { aoi: null, year: null, from: null, layer: null, opacity: 0.8 },
+  setLulc: (p) => set((s) => ({ lulc: { ...s.lulc, ...p } })),
   setForestOpacity: (v) => set((s) => ({ layers: { ...s.layers, forestOpacity: v } })),
   // Candidate AOI (drawn / searched / clicked) while no study is open. A new AOI resets the analysis.
   setSelection: (sel) => set((s) => ({

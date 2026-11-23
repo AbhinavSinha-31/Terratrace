@@ -45,6 +45,8 @@ export interface MapState {
   /** Quick-scan layers of the open area (public datasets, on request) and the one shown (null = none). */
   quickLayers: QuickScanLayer[] | null;
   quickOn: QuickScanLayer['id'] | null;
+  /** The one visible any-city land-cover layer of the open area (class, confidence or change tiles) and its opacity. */
+  lulcLayer: { tiles: string[]; opacity: number } | null;
   severities: Severity[];
   types: ChangeType[];
   selectedId: string | null;
@@ -408,6 +410,12 @@ export class TerraMap {
     const qsKey = `${s.aoi?.id ?? ''}|${(s.quickLayers ?? []).map((l) => l.tiles[0]).join(',')}|${s.quickOn ?? ''}`;
     if (this.changed('quickscan', qsKey)) this.applyQuickScanLayers();
 
+    const lulcKey = `${s.aoi?.id ?? ''}|${s.lulcLayer?.tiles[0] ?? ''}`;
+    if (this.changed('lulc', lulcKey)) this.applyLulcLayer();
+    if (this.changed('lulc-opacity', `${s.lulcLayer?.opacity ?? ''}|${lulcKey}`) && s.lulcLayer && this.map.getLayer(this.lulcId)) {
+      this.map.setPaintProperty(this.lulcId, 'raster-opacity', s.lulcLayer.opacity);
+    }
+
     if (this.changed('labels', `${s.layers.labels}|${this.basemapsAdded}`) && m.getLayer('labels')) m.setLayoutProperty('labels', 'visibility', s.layers.labels ? 'visible' : 'none');
 
     if (this.changed('events', s.events)) {
@@ -660,6 +668,21 @@ export class TerraMap {
       }
       m.setLayoutProperty(id, 'visibility', s.quickOn === l.id ? 'visible' : 'none');
     }
+  }
+
+  /** Any-city land-cover layer: one raster source + layer, replaced when the tiles change, removed when none is shown. */
+  private lulcId = 'lulc-layer';
+
+  private applyLulcLayer() {
+    const m = this.map;
+    const s = this.state;
+    if (m.getLayer(this.lulcId)) m.removeLayer(this.lulcId);
+    if (m.getSource(this.lulcId)) m.removeSource(this.lulcId);
+    if (!s.aoi || !s.lulcLayer) return;
+    m.addSource(this.lulcId, { type: 'raster', tiles: s.lulcLayer.tiles.map(eeTiles), tileSize: 256, maxzoom: 15,
+      attribution: 'TerraTrace land cover · Landsat 8/9 (USGS), ESA WorldCover, Dynamic World', bounds: s.aoi.bbox });
+    m.addLayer({ id: this.lulcId, type: 'raster', source: this.lulcId,
+      paint: { 'raster-opacity': s.lulcLayer.opacity, 'raster-fade-duration': 200, 'raster-resampling': 'nearest' } }, 'anchor-overlays');
   }
 
   private rebuildOverlays() {

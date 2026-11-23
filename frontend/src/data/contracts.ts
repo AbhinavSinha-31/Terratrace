@@ -533,6 +533,8 @@ export interface SearchResult {
   kind: 'featured' | 'place' | 'forest' | 'coordinates';
   center: [number, number];
   bbox?: [number, number, number, number] | null;
+  /** The place's own OpenStreetMap outline (e.g. a city's administrative boundary), simplified; null for points. */
+  boundary?: AoiGeometry | null;
   study_area_id?: string | null;
   source: string;
 }
@@ -784,4 +786,46 @@ export interface QuickScan {
   /** PROCESSING only: still waiting behind another quick scan (they run one at a time). */
   queued?: boolean;
   season_hint?: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Any-city land cover (backend/app/services/lulc.py). Agreement with reference maps is never called accuracy; accuracy
+// exists only in benchmark mode (independent hand-labelled validation points).
+export interface LulcClass { code: number; key: string; name: string; color: string }
+export interface LulcConfig {
+  classes: LulcClass[]; first_year: number; last_year: number; reference_year: number; max_aoi_km2: number; min_aoi_km2: number;
+  scale_m: number; confidence: { low: number; palette: string[] }; agreement_label: string; disclaimer: string; method_version: string;
+}
+export interface LulcLayer {
+  id: 'lulc' | 'confidence' | 'change'; label: string; tiles: string[];
+  legend: { type: 'classes'; classes: LulcClass[]; note?: string } | { type: 'gradient'; min: number; max: number; palette: string[]; unit: string; note: string };
+}
+export interface LulcAgreement {
+  status: 'READY' | 'UNAVAILABLE'; reason?: string; label?: string; overall?: number; compared_km2?: number; reference?: string; note?: string;
+  per_class?: { code: number; key: string; name: string; reference_agreement: number | null; map_agreement: number | null; map_km2: number | null; reference_km2: number | null }[];
+}
+export interface LulcAccuracy {
+  status: 'READY' | 'UNAVAILABLE'; reason?: string; label?: string; points?: number; overall_accuracy?: number; kappa?: number | null;
+  per_class?: { code: number; name: string; points: number; producers_accuracy: number | null; users_accuracy: number | null }[];
+}
+export interface LulcProgress { stage: number; stages: number; label: string; elapsed_s?: number }
+export interface LulcMap {
+  aoi_id: string; status: 'READY' | 'PROCESSING' | 'NOT_RUN' | 'UNAVAILABLE'; year: number; first_year: number; last_year: number;
+  agreement_label: string; disclaimer: string; method_version: string;
+  reason?: string; reason_code?: string; retryable?: boolean; progress?: LulcProgress;
+  blocked?: { reason_code: string; reason: string; retryable: boolean } | null;
+  restricted_mode?: { message: string } | null;
+  classes?: (LulcClass & { area_km2: number; share: number; training_points: number; low_confidence_share: number | null; mean_confidence: number | null })[];
+  classified_km2?: number; aoi_km2?: number; mean_confidence?: number; low_confidence_share?: number; flags?: string[];
+  inputs?: { landsat_scenes: number; spacecraft: Record<string, number>; dynamic_world_images: number; reference_label_km2: Record<string, number> };
+  training?: { mode: 'reference_agreement' | 'label_transfer' | 'benchmark'; points: number; points_per_class: Record<string, number>;
+    transfer?: { threshold: number; stable_km2: number; stable_share: number; reference_year: number } };
+  agreement?: LulcAgreement; accuracy?: LulcAccuracy; layers?: LulcLayer[]; elapsed_s?: number; computed_at?: string;
+}
+export interface LulcChange {
+  aoi_id: string; status: 'READY' | 'PROCESSING' | 'NOT_RUN' | 'UNAVAILABLE'; from_year: number; to_year: number;
+  reason?: string; missing_years?: number[]; progress?: LulcProgress;
+  compared_km2?: number; changed_km2?: number; changed_share?: number | null; matrix_km2?: number[][];
+  classes?: { key: string; name: string; color: string; from_km2: number; to_km2: number; net_km2: number; stable_km2: number }[];
+  top?: { from: string; to: string; km2: number }[]; layers?: LulcLayer[];
 }

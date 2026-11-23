@@ -18,6 +18,7 @@ import { ReportModal } from './ReportModal';
 import { AreaContextPanel } from './AreaContext';
 import { AreaChat } from '../chat/AreaChat';
 import { QuickScanPanel } from '../quickscan/QuickScanPanel';
+import { LulcPanel } from '../lulc/LulcPanel';
 import { SaveScanButton } from '../account/SaveScanButton';
 import { startDiscussion } from '../community/compose';
 import type { AnalysisResult } from '../../data/contracts';
@@ -39,7 +40,7 @@ function DrawerBody() {
           <div className="t-label text-ink-3">No analysis result</div>
           <div className="mt-1 truncate text-[15px] font-semibold text-ink">{aoi?.name ?? 'Selected area'}</div>
         </div>
-        <div className="scroll-thin min-h-0 flex-1 space-y-6 overflow-y-auto p-5"><AnalysisErrorPanel error={q.error} onRetry={() => q.refetch()} /><AreaContextPanel /><QuickScanPanel /><AreaChat inline /></div>
+        <div className="scroll-thin min-h-0 flex-1 space-y-6 overflow-y-auto p-5"><AnalysisErrorPanel error={q.error} onRetry={() => q.refetch()} /><AreaContextPanel /><LulcPanel /><QuickScanPanel /><AreaChat inline /></div>
       </div>
     );
   }
@@ -55,6 +56,7 @@ function DrawerBody() {
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-5">
           <AnalysisUnavailable result={q.data} onRetry={() => q.refetch()} />
           <div className="mt-6"><AreaContextPanel /></div>
+          <div className="mt-6"><LulcPanel /></div>
           <div className="mt-6"><QuickScanPanel /></div>
           <div className="mt-6"><AreaChat inline /></div>
         </div>
@@ -90,7 +92,7 @@ function DrawerBody() {
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-5" id="tt-drawer-scroll">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={selected ? `ev-${selected.id}` : tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
-              {selected ? <EventInspector event={selected} /> : tab === 'overview' ? <><Overview /><div className="mt-6"><AreaContextPanel /></div></> : tab === 'land' ? <QuickScanPanel /> : <EventList />}
+              {selected ? <EventInspector event={selected} /> : tab === 'overview' ? <><Overview /><div className="mt-6"><AreaContextPanel /></div></> : tab === 'land' ? <div className="space-y-6"><LulcPanel /><QuickScanPanel /></div> : <EventList />}
             </motion.div>
           </AnimatePresence>
         </div>
@@ -143,6 +145,7 @@ function ReadyToAnalyze({ name }: { name?: string }) {
         </p>
         <Button variant="brand" onClick={() => useUi.getState().requestAnalysis()}>Run analysis {b} → {c}</Button>
         <div className="pt-2"><AreaContextPanel /></div>
+        <div className="pt-2"><LulcPanel /></div>
         <div className="pt-2"><QuickScanPanel /></div>
       </div>
     </div>
