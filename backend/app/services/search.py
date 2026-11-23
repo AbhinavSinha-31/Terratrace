@@ -60,6 +60,22 @@ def _center(b: tuple[float, float, float, float]) -> tuple[float, float]:
     return (round((b[0] + b[2]) / 2, 5), round((b[1] + b[3]) / 2, 5))
 
 
+# Searched places carry their OpenStreetMap outline (e.g. a city's administrative boundary), simplified by Nominatim to
+# this tolerance (degrees; ~100 m) so a city stays a few thousand vertices. Points and lines have no outline.
+BOUNDARY_SIMPLIFY_DEG = 0.001
+MAX_BOUNDARY_VERTICES = 20_000
+
+
+def _boundary(g: Any) -> dict[str, Any] | None:
+    """A Polygon / MultiPolygon outline from Nominatim, or None (other geometry types, or too many vertices)."""
+    if not isinstance(g, dict) or g.get("type") not in ("Polygon", "MultiPolygon"):
+        return None
+    polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]
+    if sum(len(ring) for poly in polys for ring in poly) > MAX_BOUNDARY_VERTICES:
+        return None
+    return {"type": g["type"], "coordinates": g["coordinates"]}
+
+
 _last_call = 0.0
 _cache: dict[str, list[dict[str, Any]]] = {}
 _lock = asyncio.Lock()
@@ -76,7 +92,8 @@ async def _nominatim(q: str) -> list[dict[str, Any]]:
             await asyncio.sleep(wait)
         _last_call = time.monotonic()
         async with httpx.AsyncClient(timeout=6.0, headers={"User-Agent": settings.user_agent}) as client:
-            r = await client.get("https://nominatim.openstreetmap.org/search", params={"q": q, "format": "jsonv2", "limit": 6})
+            r = await client.get("https://nominatim.openstreetmap.org/search", params={"q": q, "format": "jsonv2", "limit": 6,
+                                                                                     "polygon_geojson": 1, "polygon_threshold": BOUNDARY_SIMPLIFY_DEG})
             r.raise_for_status()
             data = r.json()
     out = []
@@ -86,6 +103,8 @@ async def _nominatim(q: str) -> list[dict[str, Any]]:
         out.append({
             "name": name.strip() or q, "detail": rest.strip()[:90] or d.get("type"), "kind": "place",
             "center": (round(float(d["lon"]), 5), round(float(d["lat"]), 5)), "bbox": (w, s, e, n), "source": "OpenStreetMap Nominatim",
+            # The place's own outline (administrative boundary), simplified; None for points and lines.
+            "boundary": _boundary(d.get("geojson")),
         })
     _cache[key] = out
     if len(_cache) > 500:   # keyed by free text: bounded, oldest first

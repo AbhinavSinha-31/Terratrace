@@ -1,0 +1,72 @@
+# Any-city land use / land cover (LULC)
+
+Branch `feature/lulc-any-city`. A land-cover map for any searched city or drawn area, computed in Google Earth Engine on
+request, with every parameter in `backend/config.toml [lulc]`.
+
+## What it produces
+
+For an area and a year (complete calendar years from 2014):
+
+| Output | How |
+|---|---|
+| Land-cover map (5 classes) | Map tiles (`getMapId`) of the trained Random Forest's class |
+| Confidence map | Share of the forest's trees voting for the mapped class (0.2–1) |
+| Change map | Pixels whose class differs between two mapped years, coloured by the new class |
+| Class areas | km² and share of the classified area, per class |
+| Change table | km² for every from-class → to-class pair, net change per class, the largest flows |
+| Agreement with reference maps | Area-weighted agreement with ESA WorldCover 2021: overall and per class |
+| Accuracy (benchmark mode only) | Overall accuracy, kappa, producer's / user's accuracy on independent hand-labelled points |
+
+Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 Bare / open land.
+
+## Method
+
+1. **Area.** The searched place's OpenStreetMap outline (Nominatim `polygon_geojson`, simplified to ~100 m), or a drawn
+   polygon. Limit 1–3,000 km² per run (`max_aoi_km2`); a larger area is refused with a message naming its size.
+2. **Features.** All Landsat 8 and 9 Collection 2 Level-2 Tier 1 scenes of the year (scene cloud cover < 70 %),
+   QA_PIXEL dilated-cloud / cirrus / cloud / shadow / snow and QA_RADSAT masked, USGS scale factors applied. Per pixel:
+   the 25th, 50th and 75th percentiles of SR_B2–SR_B7, NDVI, NDBI and MNDWI (27 features). A year with fewer than 5
+   scenes over the area is not mapped.
+3. **Reference labels (2021).** Pixels where ESA WorldCover v200 (2021) and Dynamic World (2021 annual mean probability
+   of its top class > 0.6) map the same class. A stratified, class-balanced sample of up to 500 points per class
+   (seed 42). A class with fewer than 30 points is flagged.
+4. **Other years: label transfer.** The 2021 labels are kept only at low-change pixels: the change-vector magnitude of
+   the median reflectance bands between the year and 2021 must be at most 0.08 and at most the area's own 60th
+   percentile. A new forest is trained on that year's composite.
+5. **Classifier.** `ee.Classifier.smileRandomForest(200, seed 42)`, trained per area and year.
+6. **Agreement.** The map against WorldCover 2021 (same 5 classes) over every pixel both map, area-weighted. Reported as
+   *agreement with reference maps*, never as accuracy: the labels came from the same maps, and WorldCover is a 2021 map,
+   so for other years real change also lowers the figure.
+
+## Jobs, progress and cache
+
+`POST /api/lulc/{aid}?year=Y` starts a background job on its own single worker (Earth Engine runs one job at a time;
+in restricted mode the job runs with the longer quick-scan deadline). Two stages with real progress: (1) Landsat scenes
+and reference labels, (2) training and measuring. A finished map is stored in `cache_dir/lulc/` keyed by area, year and
+method version (a hash of `[lulc]`), and opens instantly for everyone afterwards. Failures are reported with a public
+reason and not stored. Starting a map is rate-limited with the quick scan's group.
+
+## API
+
+| Route | |
+|---|---|
+| `GET /api/lulc-config` | Classes, colours, year range, area limits, agreement wording |
+| `GET /api/lulc/{aid}?year=Y` | Stored map, PROCESSING with progress, a recent failure, or NOT_RUN (never computes) |
+| `POST /api/lulc/{aid}?year=Y` | Start (or join) the job |
+| `GET`/`POST /api/lulc/{aid}/change?from=A&to=B` | Change table between two stored years |
+| `GET /api/tiles/{aid}/lulc/{lulc\|confidence}/{year}/{z}/{x}/{y}` | Tiles of a stored map |
+| `GET /api/tiles/{aid}/lulcchange/{from}/{to}/{z}/{x}/{y}` | Change tiles between two stored maps |
+
+## Benchmark mode
+
+When Earth Engine assets `{asset_root}/{area}_training_{year}` and `{area}_validation_{year}` both exist (hand-labelled
+points with an integer `class` property, 0–4), the forest is trained on the training points and tested on the
+validation points, and the result reports true accuracy. The labelling workflow is in `docs/QGIS_WORKFLOW.md`.
+
+## Limits
+
+- Agreement is not accuracy. Without benchmark points, nothing here is checked against ground truth.
+- The consensus rule is strict: in a dense urban area some classes may get no labels at all, and the forest cannot map a
+  class it never saw. Such classes are flagged.
+- 30 m pixels; mixed pixels at class edges take one class.
+- WorldCover and Dynamic World have their own errors; where both are wrong in the same way, the labels are wrong too.
