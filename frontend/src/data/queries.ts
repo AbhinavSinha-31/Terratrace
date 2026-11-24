@@ -81,6 +81,10 @@ export function useRunLulc() {
   };
 }
 
+/** Every offered year of an area's land cover (read-only); refreshed by the panel when a map finishes. */
+export const useLulcSeries = (aoi: string | null) =>
+  useQuery({ queryKey: ['lulc-series', aoi], queryFn: aoi ? () => client.lulcSeries(aoi) : skipToken, staleTime: 0, retry: false });
+
 export const lulcChangeKey = (aoi: string | null, from: number | null, to: number | null) => ['lulc-change', aoi, from, to] as const;
 export const useLulcChange = (aoi: string | null, from: number | null, to: number | null) =>
   useQuery({

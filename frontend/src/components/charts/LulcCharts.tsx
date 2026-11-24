@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { LulcChange, LulcMap } from '../../data/contracts';
+import type { LulcChange, LulcMap, LulcSeries } from '../../data/contracts';
 import { INK } from '../../lib/palette';
 import { EChart, chartBase } from './EChart';
 
@@ -30,6 +30,34 @@ export function LulcAreaChart({ map }: { map: LulcMap }) {
     }],
   }), [rows]);
   return <EChart option={option} height={rows.length * 30 + 24} ariaLabel={`Land-cover class areas, ${map.year}`} />;
+}
+
+/** Class areas (km²) over every mapped year, stacked, in the class colours: built-up growing, cropland shrinking… */
+export function LulcSeriesChart({ series }: { series: LulcSeries }) {
+  const ready = useMemo(() => series.years.filter((y): y is Extract<LulcSeries['years'][number], { status: 'READY' }> => y.status === 'READY'), [series.years]);
+  const option = useMemo(() => ({
+    ...chartBase,
+    grid: { left: 4, right: 8, top: 34, bottom: 4, containLabel: true },
+    legend: { top: 0, left: 0, itemWidth: 9, itemHeight: 9, itemGap: 8, icon: 'roundRect', textStyle: { color: INK.secondary, fontSize: 10 } },
+    tooltip: {
+      ...chartBase.tooltip, trigger: 'axis',
+      formatter: (ps: { seriesName: string; value: number; color: string; dataIndex: number }[]) => {
+        const y = ready[ps[0].dataIndex];
+        return `<b>${y.year}</b> <span style="color:${INK.muted}">· ${y.landsat_scenes} Landsat 8 scenes</span><br/>` + [...ps].reverse().map((p) =>
+          `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${p.color};margin-right:6px"></span>${p.seriesName}: <b>${km2(p.value)} km²</b>`).join('<br/>');
+      },
+    },
+    xAxis: { type: 'category', boundaryGap: false, data: ready.map((y) => String(y.year)), axisLine: chartBase.axisLine, axisTick: { show: false }, axisLabel: chartBase.axisLabel },
+    yAxis: { type: 'value', name: 'km²', nameTextStyle: { color: INK.muted, fontSize: 9.5, align: 'left' }, splitNumber: 3,
+      axisLabel: { ...chartBase.axisLabel, formatter: (v: number) => km2(v) }, splitLine: chartBase.splitLine },
+    series: series.classes.map((c) => ({
+      name: c.name, type: 'line', stack: 'area', symbol: 'circle', symbolSize: 4, lineStyle: { width: 1, color: c.color },
+      itemStyle: { color: c.color }, areaStyle: { color: c.color, opacity: 0.75 },
+      data: ready.map((y) => y.classes.find((k) => k.key === c.key)?.area_km2 ?? 0),
+    })),
+  }), [ready, series.classes]);
+  if (ready.length < 2) return null;
+  return <EChart option={option} height={230} ariaLabel="Land-cover class areas over the mapped years" />;
 }
 
 /** Net change of each class between two mapped years (km²): gains up, losses down, in the class colours. */

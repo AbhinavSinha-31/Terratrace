@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { ArrowRightLeft, Layers, Loader2, Map as MapIcon, ShieldQuestion } from 'lucide-react';
 import { Button, Menu, Segmented } from '../../design';
 import { ApiError } from '../../data/client';
-import { useLulc, useLulcChange, useLulcConfig, useRunLulc, useRunLulcChange } from '../../data/queries';
-import type { LulcLayer, LulcMap } from '../../data/contracts';
+import { useLulc, useLulcChange, useLulcConfig, useLulcSeries, useRunLulc, useRunLulcChange } from '../../data/queries';
+import type { LulcLayer, LulcMap, LulcSeries } from '../../data/contracts';
 import { useUi, type LulcView } from '../../state/store';
-import { LulcAreaChart, LulcChangeChart } from '../../components/charts/LulcCharts';
+import { LulcAreaChart, LulcChangeChart, LulcSeriesChart } from '../../components/charts/LulcCharts';
 
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(d)} %`);
 const km2 = (v: number) => `${v >= 100 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(1)} km²`;
@@ -32,7 +32,7 @@ function Legend({ layer }: { layer: LulcLayer }) {
 }
 
 /** Plain-language reliability: agreement is not accuracy; true accuracy appears only with independent ground truth. */
-function Reliability({ d }: { d: LulcMap }) {
+function Reliability({ d, series }: { d: LulcMap; series?: LulcSeries }) {
   const a = d.agreement;
   const acc = d.accuracy;
   return (
@@ -88,39 +88,51 @@ function Reliability({ d }: { d: LulcMap }) {
             Labels: {d.labels.rule}.{d.labels.fallback_classes.length > 0 && <> <b className="text-warn">WorldCover-only labels</b> for {d.labels.fallback_classes.join(' and ')} — {d.labels.fallback_rule}</>}
           </p>
         )}
+        <div data-testid="lulc-scene-counts">
+          <div className="t-label mb-1 text-ink-3">Landsat 8 scenes per year</div>
+          <p className="text-[11px] text-ink-3">More clear scenes make a steadier composite; a year with few scenes is less certain.</p>
+          <div className="mt-1 grid grid-cols-3 gap-x-3 gap-y-0.5 text-[11px]">
+            {(series?.years ?? [{ year: d.year, status: 'READY' as const, landsat_scenes: d.inputs?.landsat_scenes ?? 0 }]).map((y) => (
+              <span key={y.year} className={y.year === d.year ? 'text-ink' : 'text-ink-3'}>{y.year}: <span className="t-data">{y.landsat_scenes ?? '—'}</span>{y.status !== 'READY' ? ' (not mapped)' : ''}</span>
+            ))}
+          </div>
+        </div>
         {d.flags && d.flags.length > 0 && <ul className="list-disc pl-4 text-[11px] text-warn">{d.flags.map((f) => <li key={f}>{f}</li>)}</ul>}
       </div>
     </details>
   );
 }
 
-function Change({ aoi, d, view, setView }: { aoi: string; d: LulcMap; view: LulcView; setView(p: Partial<LulcView>): void }) {
-  const years = Array.from({ length: d.year - d.first_year }, (_, i) => d.year - 1 - i);
-  const from = view.from && view.from < d.year ? view.from : null;
-  const q = useLulcChange(aoi, from, d.year);
+/** "Change between" any two mapped years: the from → to class change map and table (both maps must exist). */
+function ChangeBetween({ aoi, years, view, setView }: { aoi: string; years: number[]; view: LulcView; setView(p: Partial<LulcView>): void }) {
+  const from = view.from ?? years[0];
+  const to = view.to ?? years[years.length - 1];
+  const valid = from < to;
+  const q = useLulcChange(aoi, valid ? from : null, valid ? to : null);
   const run = useRunLulcChange();
   const runMap = useRunLulc();
   const [busy, setBusy] = useState(false);
   const c = q.data;
   const go = async () => {
-    if (!from) return;
     setBusy(true);
     try {
       if (c?.missing_years?.length) { for (const y of c.missing_years) await runMap(aoi, y); await q.refetch(); }
-      else await run(aoi, from, d.year);
+      else await run(aoi, from, to);
     } finally { setBusy(false); }
   };
-  if (!years.length) return null;
+  const opts = (ys: number[]) => ys.map((y) => ({ value: y, label: String(y) }));
   return (
     <section className="rounded-md p-3 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]" data-testid="lulc-change" data-status={c?.status ?? 'none'}>
       <div className="flex flex-wrap items-center gap-2">
-        <h3 className="flex items-center gap-2 text-[12.5px] font-semibold text-ink"><ArrowRightLeft size={14} className="text-accent" />Change since</h3>
-        <Menu<number> label="Compare with year" value={from ?? years[0]} onChange={(y) => setView({ from: y })} options={years.map((y) => ({ value: y, label: String(y) }))} />
+        <h3 className="flex items-center gap-2 text-[12.5px] font-semibold text-ink"><ArrowRightLeft size={14} className="text-accent" />Change between</h3>
+        <Menu<number> label="Change from year" value={from} onChange={(y) => setView({ from: y, layer: view.layer === 'change' ? null : view.layer })} options={opts(years.slice(0, -1))} />
+        <span className="text-ink-3">→</span>
+        <Menu<number> label="Change to year" value={to} onChange={(y) => setView({ to: y, layer: view.layer === 'change' ? null : view.layer })} options={opts(years.slice(1))} />
       </div>
-      {!from && <p className="mt-2 text-[11.5px] text-ink-3">Pick an earlier year to see what changed.</p>}
-      {from && c?.status === 'NOT_RUN' && (
+      {!valid && <p className="mt-2 text-[11.5px] text-warn">Pick a "to" year after the "from" year.</p>}
+      {valid && c?.status === 'NOT_RUN' && (
         <div className="mt-2 space-y-2">
-          <p className="text-[11.5px] text-ink-3">{c.missing_years?.length ? `The ${c.missing_years.join(' and ')} map is not made yet.` : `Compare the ${from} and ${d.year} maps pixel by pixel.`}</p>
+          <p className="text-[11.5px] text-ink-3">{c.missing_years?.length ? `The ${c.missing_years.join(' and ')} map is not made yet.` : `Compare the ${from} and ${to} maps pixel by pixel.`}</p>
           <Button size="sm" variant="secondary" disabled={busy} onClick={go} data-testid="lulc-run-change">
             {busy ? <Loader2 size={13} className="animate-spin" /> : null}{c.missing_years?.length ? `Map ${c.missing_years.join(' and ')} first` : 'Compute change'}
           </Button>
@@ -128,9 +140,11 @@ function Change({ aoi, d, view, setView }: { aoi: string; d: LulcMap; view: Lulc
       )}
       {c?.status === 'PROCESSING' && <p className="mt-2 flex items-center gap-2 text-[11.5px] text-ink-2"><Loader2 size={13} className="animate-spin" />{c.progress?.label ?? 'Comparing…'}</p>}
       {c?.status === 'UNAVAILABLE' && <p className="mt-2 text-[11.5px] text-warn">{c.reason}</p>}
-      {c?.status === 'READY' && (
+      {valid && c?.status === 'READY' && (
         <div className="mt-2 space-y-2">
-          <p className="text-[12px] text-ink-2">{km2(c.changed_km2 ?? 0)} changed class ({pct(c.changed_share, 1)} of the area mapped in both years).</p>
+          <p className="text-[12px] text-ink-2">{km2(c.changed_km2 ?? 0)} changed class between {from} and {to} ({pct(c.changed_share, 1)} of the area mapped in both years).</p>
+          <Button size="sm" variant={view.layer === 'change' ? 'brand' : 'secondary'} icon={<MapIcon size={13} />} data-testid="lulc-show-change"
+            onClick={() => setView({ layer: view.layer === 'change' ? null : 'change' })}>{view.layer === 'change' ? 'Showing change map' : 'Show change map'}</Button>
           <LulcChangeChart change={c} />
           {c.top && c.top.length > 0 && (
             <ul className="text-[11px] text-ink-3">{c.top.slice(0, 3).map((t) => <li key={`${t.from}-${t.to}`}>{t.from} → {t.to}: <span className="t-data text-ink-2">{km2(t.km2)}</span></li>)}</ul>
@@ -142,26 +156,31 @@ function Change({ aoi, d, view, setView }: { aoi: string; d: LulcMap; view: Lulc
   );
 }
 
-/** Any-city land cover of the open area: one map per year on request, with layers, charts and reliability. */
+/** Any-city land cover of the open area: one Landsat 8 map per offered year (on request), layers, charts and reliability. */
 export function LulcPanel() {
   const aoi = useUi((s) => s.investigation.study?.id ?? null);
   const view = useUi((s) => s.lulc);
   const setView = useUi((s) => s.setLulc);
   const cfg = useLulcConfig().data;
-  // A new area starts from the latest complete year, compared with the first year, no layer shown.
+  const years = cfg?.years ?? [];
+  // A new area starts from the latest year, change from the first to the last year, no layer shown.
   useEffect(() => {
-    if (view.aoi !== aoi) setView({ aoi, year: cfg?.last_year ?? null, from: cfg?.first_year ?? null, layer: null });
-    else if (cfg && view.year === null) setView({ year: cfg.last_year, from: view.from ?? cfg.first_year });
-  }, [aoi, cfg, view.aoi, view.year, view.from, setView]);
+    if (!cfg) return;
+    if (view.aoi !== aoi) setView({ aoi, year: cfg.last_year, from: cfg.years[0], to: cfg.last_year, layer: null });
+    else if (view.year === null) setView({ year: cfg.last_year, from: view.from ?? cfg.years[0], to: view.to ?? cfg.last_year });
+  }, [aoi, cfg, view.aoi, view.year, view.from, view.to, setView]);
   const year = view.year ?? cfg?.last_year ?? null;
   const q = useLulc(aoi, year);
+  const series = useLulcSeries(aoi);
   const runMap = useRunLulc();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const d = q.data;
-  const change = useLulcChange(view.layer === 'change' ? aoi : null, view.from, year).data;
+  const change = useLulcChange(aoi, view.from, view.to).data;
+  // A map that just finished: refresh the series (chart, scene counts).
+  const refetchSeries = series.refetch;
+  useEffect(() => { if (d?.status === 'READY') void refetchSeries(); }, [d?.status, d?.year, refetchSeries]);
   if (!aoi || !cfg) return null;
-  const years = Array.from({ length: cfg.last_year - cfg.first_year + 1 }, (_, i) => cfg.last_year - i);
   const start = async () => {
     if (!year) return;
     setBusy(true); setErr(null);
@@ -169,17 +188,35 @@ export function LulcPanel() {
       setErr(e instanceof ApiError && e.code === 'rate_limited' ? 'Too many map requests right now; try again in a minute.' : 'The land-cover service did not answer; try again.');
     } finally { setBusy(false); }
   };
-  const shown = view.layer === 'change' ? change?.layers?.[0] : d?.layers?.find((l) => l.id === view.layer);
-  const layerOptions = [{ value: 'off', label: 'Off' }, { value: 'lulc', label: 'Classes' }, { value: 'confidence', label: 'Confidence' },
-    ...(view.from && change?.status === 'READY' ? [{ value: 'change', label: 'Change' }] : [])];
+  const changeReady = change?.status === 'READY' && !!view.from && !!view.to && view.from < view.to;
+  const shown = view.layer === 'change' ? (changeReady ? change?.layers?.[0] : undefined) : d?.layers?.find((l) => l.id === view.layer);
+  const layerOptions = [{ value: 'off', label: 'Off' },
+    ...(d?.status === 'READY' ? [{ value: 'lulc', label: 'Classes' }, { value: 'confidence', label: 'Confidence' }] : []),
+    ...(changeReady ? [{ value: 'change', label: `Change ${view.from}→${view.to}` }] : [])];
+  const sensors = cfg.sensors.map((s) => (s === 'LC08' ? 'Landsat 8' : s === 'LC09' ? 'Landsat 9' : s)).join(' + ');
   return (
     <div className="space-y-3" data-testid="lulc-panel" data-status={d?.status ?? 'loading'}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-[13.5px] font-semibold text-ink"><MapIcon size={15} className="text-accent" />Land cover</h2>
-        <Menu<number> label="Map year" value={year ?? cfg.last_year} onChange={(y) => setView({ year: y, layer: view.layer === 'change' ? null : view.layer })}
-          options={years.map((y) => ({ value: y, label: String(y) }))} />
+        <Menu<number> label="Map year" value={year ?? cfg.last_year} onChange={(y) => setView({ year: y })}
+          options={[...years].reverse().map((y) => ({ value: y, label: String(y), meta: series.data?.years.find((s) => s.year === y)?.status === 'READY' ? 'mapped' : undefined }))} />
       </div>
-      <p className="text-[11px] leading-snug text-ink-3">5 classes at {cfg.scale_m} m from Landsat 8/9, trained for this area. {cfg.agreement_label}, not accuracy.</p>
+      <p className="text-[11px] leading-snug text-ink-3">5 classes at {cfg.scale_m} m from {sensors} only (every year the same way), trained for this area. {cfg.agreement_label}, not accuracy.</p>
+      {(d?.status === 'READY' || changeReady) && (
+        <div className="rounded-md p-3 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]" data-testid="lulc-layer-box">
+          <div className="t-label mb-1.5 text-ink-3">Map layer{view.layer === 'lulc' || view.layer === 'confidence' ? ` · ${year}` : ''}</div>
+          <Segmented<string> label="Land-cover map layer" value={shown ? view.layer ?? 'off' : 'off'} onChange={(v) => setView({ layer: v === 'off' ? null : (v as LulcView['layer']) })} options={layerOptions} />
+          {shown && (
+            <div className="mt-2.5 space-y-2">
+              <label className="flex items-center gap-3 text-[10.5px] text-ink-3">Opacity
+                <input className="tt-range flex-1" type="range" min={0.2} max={1} step={0.05} value={view.opacity} onChange={(e) => setView({ opacity: Number(e.target.value) })} aria-label="Land-cover layer opacity" />
+                <span className="t-data w-8 text-right">{Math.round(view.opacity * 100)}%</span>
+              </label>
+              <Legend layer={shown} />
+            </div>
+          )}
+        </div>
+      )}
       {d?.status === 'NOT_RUN' && (
         <div className="space-y-2" data-testid="lulc-not-run">
           {d.blocked ? <p className="text-[12px] leading-relaxed text-warn" data-testid="lulc-blocked">{d.blocked.reason}</p>
@@ -208,19 +245,6 @@ export function LulcPanel() {
       )}
       {d?.status === 'READY' && d.classes && (
         <div className="space-y-3" data-testid="lulc-ready">
-          <div className="rounded-md p-3 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]">
-            <div className="t-label mb-1.5 text-ink-3">Map layer</div>
-            <Segmented<string> label="Land-cover map layer" value={view.layer ?? 'off'} onChange={(v) => setView({ layer: v === 'off' ? null : (v as LulcView['layer']) })} options={layerOptions} />
-            {shown && (
-              <div className="mt-2.5 space-y-2">
-                <label className="flex items-center gap-3 text-[10.5px] text-ink-3">Opacity
-                  <input className="tt-range flex-1" type="range" min={0.2} max={1} step={0.05} value={view.opacity} onChange={(e) => setView({ opacity: Number(e.target.value) })} aria-label="Land-cover layer opacity" />
-                  <span className="t-data w-8 text-right">{Math.round(view.opacity * 100)}%</span>
-                </label>
-                <Legend layer={shown} />
-              </div>
-            )}
-          </div>
           <div>
             <div className="t-label mb-1 text-ink-3">Class areas · {d.year} · {km2(d.classified_km2 ?? 0)} classified</div>
             <LulcAreaChart map={d} />
@@ -231,12 +255,26 @@ export function LulcPanel() {
               {d.accuracy?.status === 'READY' && <> · accuracy on {d.accuracy.points} independent points: <b className="t-data text-ink">{pct(d.accuracy.overall_accuracy, 1)}</b></>}
             </p>
           )}
-          <Reliability d={d} />
-          {aoi && <Change aoi={aoi} d={d} view={view} setView={setView} />}
-          <p className="text-[10px] leading-snug text-ink-4">
-            {d.inputs?.landsat_scenes} Landsat scenes · made {d.computed_at?.slice(0, 10)}{d.elapsed_s !== undefined ? ` in ${d.elapsed_s.toFixed(0)} s` : ''} · method {d.method_version}. {d.disclaimer}
-          </p>
+          <Reliability d={d} series={series.data} />
         </div>
+      )}
+      {series.data && (
+        <section className="rounded-md p-3 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]" data-testid="lulc-series">
+          <h3 className="mb-1 text-[12.5px] font-semibold text-ink">Class areas over time</h3>
+          {series.data.years.filter((y) => y.status === 'READY').length >= 2
+            ? <LulcSeriesChart series={series.data} />
+            : <p className="text-[11.5px] text-ink-3">Map at least two years to see how the classes change over time.</p>}
+          <p className="mt-1 text-[10.5px] text-ink-4">
+            Mapped: {series.data.years.filter((y) => y.status === 'READY').map((y) => y.year).join(', ') || 'none yet'}
+            {series.data.years.some((y) => y.status !== 'READY') && ` · not yet: ${series.data.years.filter((y) => y.status !== 'READY').map((y) => y.year).join(', ')}`}
+          </p>
+        </section>
+      )}
+      {years.length >= 2 && <ChangeBetween aoi={aoi} years={years} view={view} setView={setView} />}
+      {d?.status === 'READY' && (
+        <p className="text-[10px] leading-snug text-ink-4">
+          {d.inputs?.landsat_scenes} Landsat 8 scenes in {d.year} · made {d.computed_at?.slice(0, 10)}{d.elapsed_s !== undefined ? ` in ${d.elapsed_s.toFixed(0)} s` : ''} · method {d.method_version}. {d.disclaimer}
+        </p>
       )}
     </div>
   );

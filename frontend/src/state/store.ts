@@ -11,7 +11,7 @@ export type PanelTab = 'overview' | 'events' | 'land' | 'ask';
 export type SheetSnap = 'peek' | 'half' | 'full';
 export type DrawTool = 'rect' | 'polygon' | null;
 /** Land-cover view of one area (see `lulc` in the store). */
-export interface LulcView { aoi: string | null; year: number | null; from: number | null; layer: 'lulc' | 'confidence' | 'change' | null; opacity: number }
+export interface LulcView { aoi: string | null; year: number | null; from: number | null; to: number | null; layer: 'lulc' | 'confidence' | 'change' | null; opacity: number }
 
 export interface LayerToggles {
   satellite: boolean;
@@ -433,7 +433,7 @@ export const useUi = create<UiState>((set, get) => ({
   setContextLayer: (id, on) => set((s) => ({ contextLayers: { ...s.contextLayers, [id]: on } })),
   quickScan: { aoi: null, year: null, season: null, layer: null },
   setQuickScan: (p) => set((s) => ({ quickScan: { ...s.quickScan, ...p } })),
-  lulc: { aoi: null, year: null, from: null, layer: null, opacity: 0.8 },
+  lulc: { aoi: null, year: null, from: null, to: null, layer: null, opacity: 0.8 },
   setLulc: (p) => set((s) => ({ lulc: { ...s.lulc, ...p } })),
   setForestOpacity: (v) => set((s) => ({ layers: { ...s.layers, forestOpacity: v } })),
   // Candidate AOI (drawn / searched / clicked) while no study is open. A new AOI resets the analysis.

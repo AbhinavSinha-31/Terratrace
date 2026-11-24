@@ -9,7 +9,7 @@
 import type {
   AnalysisEnvelope, AnalysisResult, AreaContext, AoiGeometry, AoiPreview, Basemaps, Explanation, ExplanationFacts,
   AnalysisHistory, AnalysisJob, ChatReply, ChatStage, ChatTurn, FeaturedSummaryItem, ImageryAvailability, ImageryDecision, LayerCatalog, StudyArea, SearchResult, StudyAreaIndex, SystemHealth,
-  QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer, LulcConfig, LulcMap, LulcChange,
+  QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer, LulcConfig, LulcMap, LulcChange, LulcSeries,
 } from './contracts';
 import { geometryAreaKm2, geometryBbox, geometryCentroid } from '../lib/geo';
 
@@ -271,6 +271,11 @@ export const client = {
   /** Any-city land-cover map of an area and year — GET never starts Earth Engine work; run = POST (background job). */
   lulc(id: string, year: number, run = false): Promise<LulcMap> {
     return request<LulcMap>(`${API}/lulc/${encodeURIComponent(id)}?year=${year}`, run ? { method: 'POST', timeoutMs: 30000 } : { timeoutMs: 15000 });
+  },
+
+  /** Class areas and scene counts of every offered year's stored land-cover map (read-only). */
+  lulcSeries(id: string): Promise<LulcSeries> {
+    return request<LulcSeries>(`${API}/lulc/${encodeURIComponent(id)}/series`, { timeoutMs: 15000 });
   },
 
   /** Class transitions between two stored land-cover maps — GET never computes; run = POST. */

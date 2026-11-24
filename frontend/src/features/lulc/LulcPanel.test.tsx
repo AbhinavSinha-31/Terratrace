@@ -5,7 +5,7 @@ import type { LulcConfig, LulcMap } from '../../data/contracts';
 // SYNTHETIC test documents in the backend's shape (never measurements, never served).
 const CFG: LulcConfig = {
   classes: [{ code: 0, key: 'water', name: 'Water', color: '#1f5fbf' }, { code: 1, key: 'built', name: 'Built-up', color: '#d6336c' }],
-  first_year: 2014, last_year: 2025, reference_year: 2021, max_aoi_km2: 3000, min_aoi_km2: 1, scale_m: 30,
+  years: [2014, 2016, 2018, 2020, 2022, 2025], sensors: ['LC08'], first_year: 2014, last_year: 2025, reference_year: 2021, max_aoi_km2: 3000, min_aoi_km2: 1, scale_m: 30,
   confidence: { low: 0.5, palette: ['#000', '#fff'] }, agreement_label: 'Agreement with reference maps',
   disclaimer: 'Agreement, not accuracy: …', method_version: 'lulc-1-test',
 };
@@ -19,20 +19,21 @@ const READY: LulcMap = {
   inputs: { landsat_scenes: 30, spacecraft: {}, dynamic_world_images: 50, reference_label_km2: {} },
   layers: [],
 };
-const state = vi.hoisted(() => ({ map: null as unknown }));
+const state = vi.hoisted(() => ({ map: null as unknown, series: undefined as unknown }));
 vi.mock('../../data/queries', () => ({
   useLulcConfig: () => ({ data: CFG }),
   useLulc: () => ({ data: state.map }),
   useLulcChange: () => ({ data: undefined, refetch: vi.fn() }),
+  useLulcSeries: () => ({ data: state.series, refetch: vi.fn() }),
   useRunLulc: () => vi.fn(),
   useRunLulcChange: () => vi.fn(),
 }));
-vi.mock('../../components/charts/LulcCharts', () => ({ LulcAreaChart: () => null, LulcChangeChart: () => null }));
+vi.mock('../../components/charts/LulcCharts', () => ({ LulcAreaChart: () => null, LulcChangeChart: () => null, LulcSeriesChart: () => <div data-testid="series-chart-stub" /> }));
 
 const { LulcPanel } = await import('./LulcPanel');
 const { useUi } = await import('../../state/store');
 
-afterEach(() => { cleanup(); state.map = null; });
+afterEach(() => { cleanup(); state.map = null; state.series = undefined; });
 
 function open(map: LulcMap) {
   state.map = map;
@@ -62,5 +63,26 @@ describe('LulcPanel', () => {
     open({ ...READY, status: 'NOT_RUN', classes: undefined, blocked: { reason_code: 'area_too_large', reason: 'This area is 3,500 km²; …', retryable: false } });
     expect(screen.getByTestId('lulc-blocked').textContent).toMatch(/3,500 km²/);
     expect((screen.getByTestId('lulc-run') as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('LulcPanel over time', () => {
+  const series = {
+    aoi_id: READY.aoi_id, method_version: 'lulc-2-test', classes: CFG.classes,
+    years: [
+      { year: 2014, status: 'READY', classes: [{ key: 'water', area_km2: 12, share: 0.12 }, { key: 'built', area_km2: 88, share: 0.88 }], landsat_scenes: 52, agreement: 0.7, training_mode: 'label_transfer' },
+      { year: 2016, status: 'NOT_RUN', landsat_scenes: null },
+      { year: 2025, status: 'READY', classes: [{ key: 'water', area_km2: 10, share: 0.1 }, { key: 'built', area_km2: 90, share: 0.9 }], landsat_scenes: 49, agreement: 0.75, training_mode: 'label_transfer' },
+    ],
+  };
+
+  it('offers only the Landsat 8 years, charts the series and lists the scene count of every year', () => {
+    state.series = series;
+    open(READY);
+    expect(screen.getByTestId('series-chart-stub')).toBeTruthy();
+    expect(screen.getByTestId('lulc-series').textContent).toMatch(/Mapped: 2014, 2025 · not yet: 2016/);
+    expect(screen.getByTestId('lulc-scene-counts').textContent).toMatch(/2014: 52.*2016: —.*\(not mapped\).*2025: 49/);
+    expect(screen.getByText(/from Landsat 8 only/)).toBeTruthy();
+    expect(screen.getByTestId('lulc-change').textContent).toMatch(/Change between/);
   });
 });

@@ -793,7 +793,7 @@ export interface QuickScan {
 // exists only in benchmark mode (independent hand-labelled validation points).
 export interface LulcClass { code: number; key: string; name: string; color: string }
 export interface LulcConfig {
-  classes: LulcClass[]; first_year: number; last_year: number; reference_year: number; max_aoi_km2: number; min_aoi_km2: number;
+  classes: LulcClass[]; years: number[]; sensors: string[]; first_year: number; last_year: number; reference_year: number; max_aoi_km2: number; min_aoi_km2: number;
   scale_m: number; confidence: { low: number; palette: string[] }; agreement_label: string; disclaimer: string; method_version: string;
 }
 export interface LulcLayer {
@@ -830,4 +830,11 @@ export interface LulcChange {
   compared_km2?: number; changed_km2?: number; changed_share?: number | null; matrix_km2?: number[][];
   classes?: { key: string; name: string; color: string; from_km2: number; to_km2: number; net_km2: number; stable_km2: number }[];
   top?: { from: string; to: string; km2: number }[]; layers?: LulcLayer[];
+}
+
+/** Every offered year of an area's land cover (stored maps only; GET /api/lulc/{aid}/series never computes). */
+export interface LulcSeries {
+  aoi_id: string; method_version: string; classes: LulcClass[];
+  years: ({ year: number; status: 'READY'; classes: { key: string; area_km2: number; share: number }[]; landsat_scenes: number; agreement: number | null; training_mode: string }
+    | { year: number; status: 'NOT_RUN' | 'PROCESSING' | 'UNAVAILABLE'; landsat_scenes: number | null; reason?: string | null })[];
 }

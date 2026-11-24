@@ -48,7 +48,7 @@ export function MapCanvas({ role, year, onReady, style }: Props) {
   const lv = useUi((s) => s.lulc);
   const lulcOwn = lv.aoi === aoiId ? lv : null;
   const lulcMap = useLulc(lulcOwn ? aoiId : null, lulcOwn?.year ?? null).data;
-  const lulcChange = useLulcChange(lulcOwn?.layer === 'change' ? aoiId : null, lulcOwn?.from ?? null, lulcOwn?.year ?? null).data;
+  const lulcChange = useLulcChange(lulcOwn?.layer === 'change' ? aoiId : null, lulcOwn?.from ?? null, lulcOwn?.to ?? null).data;
   const lulcTiles = lulcOwn?.layer === 'change'
     ? lulcChange?.layers?.find((l) => l.id === 'change')?.tiles
     : lulcOwn?.layer ? lulcMap?.layers?.find((l) => l.id === lulcOwn.layer)?.tiles : undefined;
