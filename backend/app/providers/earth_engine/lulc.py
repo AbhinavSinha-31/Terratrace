@@ -4,7 +4,8 @@
              snow mask and QA_RADSAT, USGS scale factors, then per-pixel percentiles (p25/p50/p75) of SR_B2–B7 and of
              NDVI, NDBI and MNDWI.
   Labels     reference_year: a stratified, class-balanced sample where ESA WorldCover v200 (2021) maps a class and Dynamic
-             World's own per-image label is that class in ≥ dw_min_agreement_frequency of the year's clear DW images.
+             World's own per-image label is that class in ≥ dw_min_agreement_frequency of the year's clear DW images;
+             water only where JRC Global Surface Water occurrence > water_min_occurrence %.
              A class whose consensus labels are too few (services/lulc.py decides from stage 1) uses WorldCover-only labels.
              Other years: the same labels kept only at LOW-CHANGE pixels (change-vector magnitude of the median bands vs
              reference_year ≤ min(max_magnitude, the area's stable_percentile-th percentile)); then retrained on that
@@ -117,11 +118,17 @@ def dw_agreement_frequency(ee, geom, wc):
 def reference_labels(ee, geom, fallback: Sequence[int] = ()):
     """Class image (0–4): WorldCover's class where Dynamic World agrees often enough; for `fallback` classes, WorldCover's
     class alone. Masked elsewhere. Returns (labels, Dynamic World image count)."""
+    lab = cfg()["labels"]
     wc = worldcover5(ee)
     freq, n = dw_agreement_frequency(ee, geom, wc)
-    keep = freq.gte(float(cfg()["labels"]["dw_min_agreement_frequency"]))
+    keep = freq.gte(float(lab["dw_min_agreement_frequency"]))
     if fallback:
         keep = keep.unmask(0).Or(wc.remap(list(fallback), [1] * len(fallback)).unmask(0))
+    # Water labels only on permanent water: JRC Global Surface Water occurrence above the threshold (seasonal ponds and
+    # wet fields are dropped). Pixels without a JRC value are not water labels.
+    water_code = next(c.code for c in MC.lulc_classes() if c.key == "water")
+    occurrence = ee.Image(lab["gsw"]).select("occurrence").unmask(0)
+    keep = keep.And(wc.neq(water_code).Or(occurrence.gt(float(lab["water_min_occurrence"]))))
     return wc.updateMask(keep).rename("class").toInt(), n
 
 

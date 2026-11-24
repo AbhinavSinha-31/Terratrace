@@ -87,7 +87,7 @@ def aid():
 def test_five_classes_from_config_with_unique_source_mappings():
     cls = MC.lulc_classes()
     assert [c.code for c in cls] == [0, 1, 2, 3, 4]
-    assert [c.key for c in cls] == ["water", "built", "trees", "crops", "bare"]
+    assert [c.key for c in cls] == ["water", "built", "trees", "crops", "open"]
     lab = MC.lulc()["labels"]
     for table in (lab["worldcover_map"], lab["dynamic_world_map"]):
         m = MC.class_mapping(table)
@@ -100,6 +100,7 @@ def test_method_parameters_match_the_specification():
     assert c["classifier"] == {"trees": 200, "seed": 42}
     assert c["labels"]["dw_min_agreement_frequency"] == 0.6 and c["reference_year"] == 2021
     assert c["labels"]["min_samples_per_class"] == 200 and c["stats_scale_m"] == 90 and c["scale_m"] == 30
+    assert c["labels"]["gsw"] == "JRC/GSW1_4/GlobalSurfaceWater" and c["labels"]["water_min_occurrence"] == 50
     assert c["landsat"]["percentiles"] == [25, 50, 75]
     assert L.feature_names()[:3] == ["SR_B2_p25", "SR_B2_p50", "SR_B2_p75"]
     assert len(L.feature_names()) == (6 + 3) * 3 and {"NDVI_p50", "NDBI_p50", "MNDWI_p50"} <= set(L.feature_names())
@@ -157,10 +158,10 @@ def test_parse_ready_map():
     assert d["classes"][2]["low_confidence_share"] == 0.5 and d["classes"][3]["mean_confidence"] == 0.8
     assert d["agreement"]["overall"] == 0.75 and d["agreement"]["compared_km2"] == 100.0   # only where WorldCover has a class
     assert d["training"]["mode"] == "reference_agreement"
-    assert d["labels"]["fallback_classes"] == ["Tree cover", "Bare / open land"]
+    assert d["labels"]["fallback_classes"] == ["Tree cover", "Open land (grass, shrub, bare)"]
     assert d["classes"][2]["label_source"] == "WorldCover only (fallback)"
     assert d["flags"][:2] == ["Tree cover: too few consensus labels; trained on WorldCover-only labels (fallback).",
-                              "Bare / open land: too few consensus labels; trained on WorldCover-only labels (fallback)."]
+                              "Open land (grass, shrub, bare): too few consensus labels; trained on WorldCover-only labels (fallback)."]
     assert "Water: only 120 training points (fewer than 200); its area is less certain." in d["flags"]
     assert "60 %" in d["labels"]["rule"] and "accuracy" not in d   # no validation points -> no accuracy
 
@@ -281,7 +282,7 @@ def test_persistent_concurrency_refusal_is_a_friendly_busy_message_not_stored(mo
 # ----------------------------------------------------------------------------- API
 def test_api_config_status_run_and_change(ee, aid):
     cfg = client.get("/api/lulc-config").json()
-    assert [c["name"] for c in cfg["classes"]] == ["Water", "Built-up", "Tree cover", "Cropland", "Bare / open land"]
+    assert [c["name"] for c in cfg["classes"]] == ["Water", "Built-up", "Tree cover", "Cropland", "Open land (grass, shrub, bare)"]
     assert cfg["agreement_label"] == "Agreement with reference maps" and cfg["max_aoi_km2"] == 3000
     assert client.get(f"/api/lulc/{aid}?year=2021").json()["status"] == "NOT_RUN"
     r = client.post(f"/api/lulc/{aid}?year=2021")

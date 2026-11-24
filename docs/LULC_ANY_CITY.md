@@ -17,7 +17,7 @@ For an area and a year (complete calendar years from 2014):
 | Agreement with reference maps | Area-weighted agreement with ESA WorldCover 2021: overall and per class |
 | Accuracy (benchmark mode only) | Overall accuracy, kappa, producer's / user's accuracy on independent hand-labelled points |
 
-Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 Bare / open land.
+Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 Open land (grass, shrub, bare).
 
 ## Method
 
@@ -27,16 +27,29 @@ Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 
    QA_PIXEL dilated-cloud / cirrus / cloud / shadow / snow and QA_RADSAT masked, USGS scale factors applied. Per pixel:
    the 25th, 50th and 75th percentiles of SR_B2–SR_B7, NDVI, NDBI and MNDWI (27 features). A year with fewer than 5
    scenes over the area is not mapped.
-3. **Reference labels (2021).** Pixels where ESA WorldCover v200 (2021) and Dynamic World (2021 annual mean probability
-   of its top class > 0.6) map the same class. A stratified, class-balanced sample of up to 500 points per class
-   (seed 42). A class with fewer than 30 points is flagged.
+3. **Reference labels (2021).** Pixels where ESA WorldCover v200 (2021) and Dynamic World (2021: Dynamic World's
+   own per-image label is that class in at least 60 % of the year's clear images) map the same class. Water is labelled
+   only where JRC Global Surface Water occurrence exceeds 50 % (drops seasonal ponds and wet fields). A stratified,
+   class-balanced sample of up to 300 points per class (seed 42). A class whose consensus labels cannot supply 200
+   samples is trained on WorldCover-only labels instead, and the result says so.
 4. **Other years: label transfer.** The 2021 labels are kept only at low-change pixels: the change-vector magnitude of
    the median reflectance bands between the year and 2021 must be at most 0.08 and at most the area's own 60th
    percentile. A new forest is trained on that year's composite.
 5. **Classifier.** `ee.Classifier.smileRandomForest(200, seed 42)`, trained per area and year.
-6. **Agreement.** The map against WorldCover 2021 (same 5 classes) over every pixel both map, area-weighted. Reported as
-   *agreement with reference maps*, never as accuracy: the labels came from the same maps, and WorldCover is a 2021 map,
-   so for other years real change also lowers the figure.
+6. **Agreement.** The map against WorldCover 2021 (same 5 classes) over every pixel both map, area-weighted on a 90 m
+   grid, overall and per class. Reported as *agreement with reference maps*, never as accuracy: the labels came from the
+   same maps, and WorldCover is a 2021 map, so for other years real change also lowers the figure.
+
+   **How high can agreement be?** WorldCover is itself only about 75 % accurate (ESA's own validation of the 2021 map),
+   and it describes 2021. A map that were exactly right on the ground would therefore still disagree with WorldCover on
+   roughly a quarter of the area. Agreement of about 70 % is close to that ceiling — and it is still not accuracy, which
+   needs independent ground-truth points (benchmark mode below).
+
+## Real-city check (2025 maps)
+
+Agreement is reported as it is; it is not a pass / fail test. On 2026-11-24 (frequency labels, JRC water rule pending at
+the time of the first table) the 2025 maps agreed with WorldCover on 74.5 % of Noida–Ghaziabad, 68.7 % of Gurugram and
+66.7 % of Nairobi, each run in under a minute.
 
 ## Jobs, progress and cache
 

@@ -57,8 +57,8 @@ color = "#e3a600"
 
 [[lulc.classes]]
 code = 4
-key = "bare"
-name = "Bare / open land"
+key = "open"
+name = "Open land (grass, shrub, bare)"
 color = "#b39a7c"
 
 [lulc.labels]
@@ -75,6 +75,10 @@ points_per_class = 300          # stratified, class-balanced sample (fewer where
 # (reported in the result as a fallback). Decided from the stage-1 label areas: labelled km² ÷ (scale_m)² pixels.
 min_samples_per_class = 200
 seed = 42
+# Water labels only where JRC Global Surface Water saw water in more than water_min_occurrence % of its observations
+# (1984–2021): drops seasonal ponds and wet fields from the water training class. Only the LABELS change.
+gsw = "JRC/GSW1_4/GlobalSurfaceWater"
+water_min_occurrence = 50
 [lulc.labels.worldcover_map]    # WorldCover v200 class → our class code
 0 = [80]                        # permanent water bodies
 1 = [50]                        # built-up
