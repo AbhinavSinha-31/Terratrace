@@ -83,6 +83,11 @@ function Reliability({ d }: { d: LulcMap }) {
             {' '}Mean confidence {pct(d.mean_confidence)}; {pct(d.low_confidence_share)} of the area is low confidence.
           </p>
         )}
+        {d.labels && (
+          <p className="text-[11px] text-ink-3" data-testid="lulc-label-rule">
+            Labels: {d.labels.rule}.{d.labels.fallback_classes.length > 0 && <> <b className="text-warn">WorldCover-only labels</b> for {d.labels.fallback_classes.join(' and ')} — {d.labels.fallback_rule}</>}
+          </p>
+        )}
         {d.flags && d.flags.length > 0 && <ul className="list-disc pl-4 text-[11px] text-warn">{d.flags.map((f) => <li key={f}>{f}</li>)}</ul>}
       </div>
     </details>

@@ -6,6 +6,10 @@ and measuring the map. A finished map is stored in cache_dir/lulc/<aid>-<year>-<
 afterwards; a change table between two stored years is stored the same way. A FAILURE is reported as UNAVAILABLE with a
 public reason and never stored; a measured shortage (too few scenes) is a result and is stored.
 
+Earth Engine runs ONE job at a time (land cover and quick scan together): a request while another job runs gets a
+friendly "busy" answer (UNAVAILABLE, reason_code "ee_busy", retryable) instead of queueing or failing; an Earth Engine
+"too many concurrent aggregations" refusal is retried with back-off, then reported the same way.
+
 Wording rule: agreement with WorldCover is "agreement with reference maps", never "accuracy". Accuracy (overall accuracy,
 kappa, producer's / user's accuracy) is reported ONLY in benchmark mode, from independent hand-labelled validation points.
 """
@@ -38,6 +42,10 @@ DISCLAIMER = ("Agreement, not accuracy: this map was trained on, and compared wi
               "Dynamic World). High agreement means the maps say the same thing — not that either is right on the ground. "
               "Accuracy needs independent ground-truth points.")
 FAILURE_TTL_S = 120.0
+BUSY_MESSAGE = ("Earth Engine is busy with another map right now (it runs one at a time on this server). "
+                "Try again in a few minutes — finished maps open instantly.")
+RETRY_DELAYS_S = (20.0, 60.0)          # back-off after an Earth Engine concurrency refusal (then: busy)
+_sleep: Callable[[float], None] = time.sleep   # replaced in tests
 STAGES = ("Checking Landsat scenes and reference labels", "Training the Random Forest and mapping land cover")
 
 _memory: LRUDict = LRUDict(settings.memory_cache_entries)
@@ -156,43 +164,80 @@ def accuracy_from_matrix(matrix: list[list[float]]) -> dict[str, Any]:
             "matrix": matrix}
 
 
-def parse(pre: dict[str, Any], raw: dict[str, Any] | None, *, year: int, benchmark: bool = False) -> dict[str, Any]:
+def label_areas(pre: dict[str, Any]) -> tuple[dict[int, float], float]:
+    """({class: consensus-label km²}, area km²) from stage 1 (the 'no label' group counts towards the area only)."""
+    k = len(classes())
+    groups = {int(g["class"]): float(g["sum"] or 0.0) for g in ((pre.get("label_km2") or {}).get("groups") or [])}
+    return {c: groups.get(c, 0.0) for c in range(k)}, sum(groups.values())
+
+
+def fallback_classes(pre: dict[str, Any]) -> list[int]:
+    """Classes whose consensus labels cannot supply min_samples_per_class points (labelled km² ÷ pixel area at scale_m):
+    they are trained on WorldCover-only labels instead."""
+    c = MC.lulc()
+    px_km2 = int(c["scale_m"]) ** 2 / 1e6
+    need = int(c["labels"]["min_samples_per_class"])
+    areas, _ = label_areas(pre)
+    return [code for code, km2_ in areas.items() if km2_ / px_km2 < need]
+
+
+def parse(pre: dict[str, Any], raw: dict[str, Any] | None, *, year: int, benchmark: bool = False,
+          fallback: list[int] | None = None) -> dict[str, Any]:
     """Interpret the two stages' raw sums. A value that was not measured is null with a reason, never 0."""
     c = MC.lulc()
     names = classes()
     k = len(names)
     n_scenes = int(pre.get("scenes") or 0)
     min_scenes = int(c["landsat"]["min_scenes"])
-    aoi_km2 = float((pre.get("aoi_km2") or {}).get("area") or 0.0)
-    label_km2 = {int(g["class"]): float(g["sum"] or 0.0) for g in ((pre.get("label_km2") or {}).get("groups") or [])}
+    label_km2, aoi_km2 = label_areas(pre)
+    fallback = sorted(fallback or [])
+    labels = {"rule": (f"WorldCover {int(c['reference_year'])} class where Dynamic World's own label is the same class in at least "
+                       f"{float(c['labels']['dw_min_agreement_frequency']) * 100:.0f} % of the year's clear Dynamic World images"),
+              "consensus_km2": {names[i]["key"]: _r(label_km2.get(i, 0.0)) for i in range(k)},
+              "fallback_classes": [names[i]["name"] for i in fallback],
+              "fallback_rule": (f"Fewer than {int(c['labels']['min_samples_per_class'])} consensus samples available: trained on "
+                                "WorldCover-only labels for this class." if fallback else None)}
     inputs = {"landsat_scenes": n_scenes, "spacecraft": pre.get("spacecraft") or {}, "dynamic_world_images": int(pre.get("dw_images") or 0),
-              "reference_label_km2": {names[i]["key"]: _r(label_km2.get(i, 0.0)) for i in range(k)}}
+              "reference_label_km2": labels["consensus_km2"]}
     if n_scenes < min_scenes:
-        return {"status": "UNAVAILABLE", "reason_code": "too_few_scenes", "inputs": inputs,
+        return {"status": "UNAVAILABLE", "reason_code": "too_few_scenes", "inputs": inputs, "labels": labels,
                 "reason": f"Only {n_scenes} Landsat scene{'s' if n_scenes != 1 else ''} over this area in {year}; at least {min_scenes} are needed."}
     if raw is None:
-        return {"status": "UNAVAILABLE", "reason_code": "not_measured", "inputs": inputs, "reason": "The map was not measured."}
-    by = _groups(raw.get("by_class"), "class")
-    classified = sum(float(v[0] or 0.0) for v in by.values())
+        return {"status": "UNAVAILABLE", "reason_code": "not_measured", "inputs": inputs, "labels": labels, "reason": "The map was not measured."}
+    k1 = k + 1
+    by = [[0.0] * 4 for _ in range(k)]                 # per map class: km², low km², confidence × km², stable km²
+    pairs: dict[int, float] = {}                        # (map class × 5 + WorldCover class) → km², WorldCover known
+    for code, sums in _groups(raw.get("pairs"), "pair").items():
+        i, j = divmod(int(code), k1)
+        if not 0 <= i < k:
+            continue
+        vals = [float(v or 0.0) for v in sums]
+        for n in range(4):
+            by[i][n] += vals[n]
+        if j < k:
+            pairs[i * k + j] = pairs.get(i * k + j, 0.0) + vals[0]
+    classified = sum(r[0] for r in by)
     if classified <= 0:
-        return {"status": "UNAVAILABLE", "reason_code": "no_clear_pixels", "inputs": inputs,
+        return {"status": "UNAVAILABLE", "reason_code": "no_clear_pixels", "inputs": inputs, "labels": labels,
                 "reason": f"No pixel of this area had a clear Landsat observation in {year}."}
     sample = {int(float(kk)): int(v) for kk, v in (raw.get("sample") or {}).items()}
-    min_pts = int(c["labels"]["min_points_per_class"])
+    min_pts = int(c["labels"]["min_samples_per_class"])
     out_classes = []
     for i, n in enumerate(names):
-        a, low, conf = (float(x or 0.0) for x in by.get(i, [0.0, 0.0, 0.0]))
+        a, low, conf, _st = by[i]
         out_classes.append({**n, "area_km2": _r(a), "share": _r(a / classified, 4), "training_points": sample.get(i, 0),
+                            "label_source": "WorldCover only (fallback)" if i in fallback else "WorldCover + Dynamic World",
                             "low_confidence_share": _r(low / a, 4) if a > 0 else None, "mean_confidence": _r(conf / a, 4) if a > 0 else None})
-    flags = [f"{n['name']}: only {sample.get(i, 0)} training points (fewer than {min_pts}); its area is less certain."
-             for i, n in enumerate(names) if sample.get(i, 0) < min_pts]
+    flags = [f"{names[i]['name']}: too few consensus labels; trained on WorldCover-only labels (fallback)." for i in fallback]
+    flags += [f"{n['name']}: only {sample.get(i, 0)} training points (fewer than {min_pts}); its area is less certain."
+              for i, n in enumerate(names) if sample.get(i, 0) < min_pts]
     doc: dict[str, Any] = {
-        "status": "READY", "year": year, "inputs": inputs, "flags": flags,
-        "aoi_km2": _r(float((raw.get("aoi_km2") or {}).get("km2") or aoi_km2)), "classified_km2": _r(classified),
-        "low_confidence_share": _r(sum(float(v[1] or 0.0) for v in by.values()) / classified, 4),
-        "mean_confidence": _r(sum(float(v[2] or 0.0) for v in by.values()) / classified, 4),
+        "status": "READY", "year": year, "inputs": inputs, "labels": labels, "flags": flags,
+        "aoi_km2": _r(aoi_km2 or classified), "classified_km2": _r(classified), "stats_scale_m": int(c.get("stats_scale_m") or c["scale_m"]),
+        "low_confidence_share": _r(sum(r[1] for r in by) / classified, 4),
+        "mean_confidence": _r(sum(r[2] for r in by) / classified, 4),
         "classes": out_classes,
-        "agreement": {**agreement_from_pairs({int(kk): v for kk, v in _groups(raw.get("agreement"), "pair").items()}, k),
+        "agreement": {**agreement_from_pairs(pairs, k),
                       "reference": f"ESA WorldCover v200 ({int(c['agreement']['reference_year'])})",
                       "note": ("Agreement with another map, not accuracy." + (
                           f" WorldCover shows {int(c['agreement']['reference_year'])}; for {year}, real change since then also lowers it."
@@ -200,11 +245,10 @@ def parse(pre: dict[str, Any], raw: dict[str, Any] | None, *, year: int, benchma
         "training": {"mode": "benchmark" if benchmark else ("label_transfer" if year != int(c["reference_year"]) else "reference_agreement"),
                      "points": sum(sample.values()), "points_per_class": {names[i]["key"]: sample.get(i, 0) for i in range(k)}},
     }
-    t = raw.get("transfer")
-    if t:
-        doc["training"]["transfer"] = {"threshold": _r(t.get("threshold"), 4), "stable_km2": _r(t.get("stable_km2")),
-                                       "stable_share": _r(float(t.get("stable_km2") or 0.0) / classified, 4),
-                                       "reference_year": int(c["reference_year"])}
+    if raw.get("threshold") is not None:
+        stable = sum(r[3] for r in by)
+        doc["training"]["transfer"] = {"threshold": _r(raw["threshold"], 4), "stable_km2": _r(stable),
+                                       "stable_share": _r(stable / classified, 4), "reference_year": int(c["reference_year"])}
     if raw.get("validation") is not None:
         doc["accuracy"] = accuracy_from_matrix([[float(v) for v in row] for row in raw["validation"]])
     return doc
@@ -308,6 +352,30 @@ def _refusal(aid: str, target: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def busy() -> bool:
+    """Another Earth Engine job (a land-cover map or change, or a quick scan) is running on this server."""
+    from . import quickscan as qs   # noqa: PLC0415
+    return any(not f.done() for f in list(_running.values()) + list(qs._running.values()))
+
+
+def _is_busy_error(e: Exception) -> bool:
+    t = str(e).lower()
+    return "concurrent aggregations" in t or "too many concurrent" in t
+
+
+def _ee_call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """An Earth Engine request, retried with back-off when Earth Engine refuses it for concurrency."""
+    for delay in (*RETRY_DELAYS_S, None):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:  # noqa: BLE001
+            if delay is None or not _is_busy_error(e):
+                raise
+            log.info("[lulc] Earth Engine busy (%s); retrying in %.0f s", str(e)[:80], delay)
+            _sleep(delay)
+    raise AssertionError("unreachable")
+
+
 def status(aid: str, year: int | None = None) -> dict[str, Any]:
     """Stored map, PROCESSING (with progress), a recent failure, or NOT_RUN. Never computes."""
     aoi = analysis.aoi_doc(aid)
@@ -341,6 +409,8 @@ def start(aid: str, year: int | None = None) -> dict[str, Any]:
     with _lock:
         fut = _running.get(key)
         if fut is None or fut.done():
+            if busy():
+                return _envelope(aid, "UNAVAILABLE", year=y, reason=BUSY_MESSAGE, reason_code="ee_busy", retryable=True)
             _failures.pop(key, None)
             _progress[key] = {"stage": 0, "stages": len(STAGES), "label": "Queued", "queued_at": time.time()}
             log.info("[lulc] QUEUED aoi=%s year=%s area_km2=%s", aid, y, target.get("area_km2"))
@@ -357,6 +427,8 @@ def _public_failure(e: Exception, slow: dict[str, Any] | None) -> tuple[str, str
     text = str(e)
     if isinstance(e, P.EarthEngineError) and e.code in ("ee_unconfigured",):
         return e.message, e.code
+    if _is_busy_error(e):
+        return BUSY_MESSAGE, "ee_busy"
     if "Too Many Requests" in text or "429" in text:
         return "Earth Engine is throttling requests right now; run the map again in a few minutes.", "ee_throttled"
     if any(w in text.lower() for w in ("deadline", "timed out", "timeout")):
@@ -374,7 +446,8 @@ def _run(aid: str, y: int, key: str, geometry: dict[str, Any], area_km2: float |
     try:
         with Q.request_deadline(slow["deadline_s"]) if slow else contextlib.nullcontext():
             _stage(key, 0, t0)
-            pre = L.precheck(geometry, y)
+            pre = _ee_call(L.precheck, geometry, y)
+            fallback = fallback_classes(pre)
             raw = None
             bench = None
             if int(pre.get("scenes") or 0) >= int(MC.lulc()["landsat"]["min_scenes"]):
@@ -382,10 +455,10 @@ def _run(aid: str, y: int, key: str, geometry: dict[str, Any], area_km2: float |
                 bench = benchmark_assets(aid, y)
                 if bench:
                     ee = P._ee()
-                    raw = L.measure(geometry, y, ee.FeatureCollection(bench[0]), ee.FeatureCollection(bench[1]))
+                    raw = _ee_call(L.measure, geometry, y, ee.FeatureCollection(bench[0]), ee.FeatureCollection(bench[1]))
                 else:
-                    raw = L.measure(geometry, y)
-        doc = parse(pre, raw, year=y, benchmark=bool(bench))
+                    raw = _ee_call(L.measure, geometry, y, fallback=fallback)
+        doc = parse(pre, raw, year=y, benchmark=bool(bench), fallback=fallback)
     except Exception as e:  # noqa: BLE001 — Earth Engine / network; public reason only
         reason, code = _public_failure(e, slow)
         log.warning("[lulc] FAILED aoi=%s year=%s after %.1fs: %s: %s", aid, y, time.monotonic() - t0, type(e).__name__, str(e)[:300])
@@ -393,6 +466,7 @@ def _run(aid: str, y: int, key: str, geometry: dict[str, Any], area_km2: float |
         _progress.pop(key, None)
         return
     doc = {**doc, "year": y, "aoi_id": aid, "method_version": version(), "benchmark_assets": list(bench) if bench else None,
+           "fallback_codes": fallback,
            "computed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "elapsed_s": round(time.monotonic() - t0, 1),
            "analysed_area_km2": area_km2, "restricted_mode": bool(slow)}
     _write(_key(aid, y, bool(bench)), doc)
@@ -433,12 +507,13 @@ def change_start(aid: str, from_year: int, to_year: int) -> dict[str, Any]:
     a, b = st["from_year"], st["to_year"]
     key = _change_key(aid, a, b)
     geometry = analysis.analysis_target(analysis.aoi_doc(aid))["geometry"]
+    fa, fb = fallback_for(aid, a), fallback_for(aid, b)
 
     def run() -> None:
         t0 = time.monotonic()
         _progress[key] = {"stage": 1, "stages": 1, "label": f"Comparing the {a} and {b} maps", "elapsed_s": 0}
         try:
-            doc = parse_transitions(L.transitions(geometry, a, b))
+            doc = parse_transitions(_ee_call(L.transitions, geometry, a, b, fa, fb))
         except Exception as e:  # noqa: BLE001
             reason, code = _public_failure(e, None)
             log.warning("[lulc] change FAILED aoi=%s %s-%s: %s", aid, a, b, str(e)[:300])
@@ -451,9 +526,16 @@ def change_start(aid: str, from_year: int, to_year: int) -> dict[str, Any]:
     with _lock:
         fut = _running.get(key)
         if fut is None or fut.done():
+            if busy():
+                return _envelope(aid, "UNAVAILABLE", from_year=a, to_year=b, reason=BUSY_MESSAGE, reason_code="ee_busy", retryable=True)
             _failures.pop(key, None)
             _running[key] = _submit(run)
     return change_status(aid, a, b)
+
+
+def fallback_for(aid: str, year: int) -> tuple[int, ...]:
+    """The fallback classes a stored map was trained with (tiles and change tables rebuild the same forest)."""
+    return tuple((stored(aid, year) or {}).get("fallback_codes") or ())
 
 
 def training_loader(aid: str, year: int) -> Callable[[], Any] | None:

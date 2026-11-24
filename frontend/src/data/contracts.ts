@@ -815,7 +815,9 @@ export interface LulcMap {
   reason?: string; reason_code?: string; retryable?: boolean; progress?: LulcProgress;
   blocked?: { reason_code: string; reason: string; retryable: boolean } | null;
   restricted_mode?: { message: string } | null;
-  classes?: (LulcClass & { area_km2: number; share: number; training_points: number; low_confidence_share: number | null; mean_confidence: number | null })[];
+  classes?: (LulcClass & { area_km2: number; share: number; training_points: number; label_source?: string; low_confidence_share: number | null; mean_confidence: number | null })[];
+  labels?: { rule: string; consensus_km2: Record<string, number>; fallback_classes: string[]; fallback_rule: string | null };
+  stats_scale_m?: number;
   classified_km2?: number; aoi_km2?: number; mean_confidence?: number; low_confidence_share?: number; flags?: string[];
   inputs?: { landsat_scenes: number; spacecraft: Record<string, number>; dynamic_world_images: number; reference_label_km2: Record<string, number> };
   training?: { mode: 'reference_agreement' | 'label_transfer' | 'benchmark'; points: number; points_per_class: Record<string, number>;

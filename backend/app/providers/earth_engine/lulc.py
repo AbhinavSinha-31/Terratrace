@@ -3,23 +3,25 @@
   Features   Annual Landsat 8/9 Collection 2 Level-2 (Tier 1) composite of the year: QA_PIXEL cloud / shadow / cirrus /
              snow mask and QA_RADSAT, USGS scale factors, then per-pixel percentiles (p25/p50/p75) of SR_B2–B7 and of
              NDVI, NDBI and MNDWI.
-  Labels     reference_year: a stratified, class-balanced sample where ESA WorldCover v200 (2021) and Dynamic World (annual
-             mean probability of its top class > dw_min_probability) map the same class (5 classes).
+  Labels     reference_year: a stratified, class-balanced sample where ESA WorldCover v200 (2021) maps a class and Dynamic
+             World's own per-image label is that class in ≥ dw_min_agreement_frequency of the year's clear DW images.
+             A class whose consensus labels are too few (services/lulc.py decides from stage 1) uses WorldCover-only labels.
              Other years: the same labels kept only at LOW-CHANGE pixels (change-vector magnitude of the median bands vs
              reference_year ≤ min(max_magnitude, the area's stable_percentile-th percentile)); then retrained on that
              year's composite.
   Model      ee.Classifier.smileRandomForest(trees, seed), trained per area and year. Class = majority vote; confidence =
              the winning class's share of votes (max of the MULTIPROBABILITY output).
-  Agreement  Area-weighted confusion of the map against WorldCover 2021 (5 classes) over every pixel both map — agreement
-             with a reference map, never accuracy.
+  Statistics Area-weighted sums on the stats_scale_m grid. ONE grouped reduction per request stage (Earth Engine's
+             restricted mode refuses many concurrent aggregations): class × WorldCover pairs carry the class areas, the
+             confidence, the stable area and the agreement at once.
 
-Raw sums only come back from Earth Engine (`measure`, `transitions`); services/lulc.py interprets them. The map tiles are
-built from the SAME graph (same sample seed → same forest), so a tile shows exactly the measured map.
+Raw sums only come back from Earth Engine (`precheck`, `measure`, `transitions`); services/lulc.py interprets them. The
+map tiles are built from the SAME graph (same labels, sample seed and fallback classes → same forest).
 """
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from ... import method_config as MC
 from .provider import DW_LABELS, TILE_SCALE, EarthEngineError, EETimer, _ee, provider
@@ -36,9 +38,18 @@ def n_classes() -> int:
     return len(MC.lulc_classes())
 
 
+def no_reference() -> int:
+    """Group code for 'no label / no WorldCover class' in the grouped reductions (= number of classes)."""
+    return n_classes()
+
+
 def feature_names() -> list[str]:
     L = cfg()["landsat"]
     return [f"{b}_p{p}" for b in (*L["bands"], *INDICES) for p in L["percentiles"]]
+
+
+def stats_scale() -> int:
+    return int(cfg().get("stats_scale_m") or cfg()["scale_m"])
 
 
 # ----------------------------------------------------------------------------- features
@@ -81,24 +92,37 @@ def _remap(img, table: dict[str, list[int]]):
     return img.remap(list(m), list(m.values()))     # codes not in the table become masked: never a label
 
 
-def reference_labels(ee, geom):
-    """Class image (0–4) where WorldCover 2021 and Dynamic World (top-class probability > threshold) agree; masked elsewhere."""
+def worldcover5(ee):
+    """ESA WorldCover 2021 mapped to the 5 classes (the label source and the agreement reference)."""
+    c = cfg()
+    return _remap(ee.ImageCollection(c["agreement"]["reference"]).first().select("Map"), c["labels"]["worldcover_map"]).rename("wc")
+
+
+def dw_agreement_frequency(ee, geom, wc):
+    """Per pixel: the share of the reference year's clear Dynamic World images whose own label (mapped to the 5 classes)
+    equals WorldCover's class. A Dynamic World class outside the 5 (flooded vegetation, snow) counts as disagreement;
+    pixels Dynamic World masked (cloud, no data) in an image do not count at all. Returns (frequency, image count)."""
     c = cfg()
     lab = c["labels"]
     ry = int(c["reference_year"])
-    wc = _remap(ee.ImageCollection(lab["worldcover"]).first().select("Map"), lab["worldcover_map"])
     dw = ee.ImageCollection(lab["dynamic_world"]).filterBounds(geom).filterDate(f"{ry}-01-01", f"{ry + 1}-01-01")
-    probs = dw.select(DW_LABELS).mean()
-    top = probs.toArray().arrayArgmax().arrayGet([0])
-    dw5 = _remap(top, lab["dynamic_world_map"])
-    agree = wc.eq(dw5).And(probs.reduce(ee.Reducer.max()).gt(float(lab["dw_min_probability"])))
-    return wc.updateMask(agree).rename("class").toInt(), dw.size()
+    dwmap = MC.class_mapping(lab["dynamic_world_map"])
+
+    def match(i):
+        label = i.select("label")
+        return label.remap(list(dwmap), list(dwmap.values())).unmask(-1).eq(wc).updateMask(label.mask()).rename("match")
+    return dw.map(match).mean().rename("frequency"), dw.size()
 
 
-def worldcover5(ee):
-    """ESA WorldCover 2021 mapped to the 5 classes (the agreement reference)."""
-    c = cfg()
-    return _remap(ee.ImageCollection(c["agreement"]["reference"]).first().select("Map"), c["labels"]["worldcover_map"]).rename("wc")
+def reference_labels(ee, geom, fallback: Sequence[int] = ()):
+    """Class image (0–4): WorldCover's class where Dynamic World agrees often enough; for `fallback` classes, WorldCover's
+    class alone. Masked elsewhere. Returns (labels, Dynamic World image count)."""
+    wc = worldcover5(ee)
+    freq, n = dw_agreement_frequency(ee, geom, wc)
+    keep = freq.gte(float(cfg()["labels"]["dw_min_agreement_frequency"]))
+    if fallback:
+        keep = keep.unmask(0).Or(wc.remap(list(fallback), [1] * len(fallback)).unmask(0))
+    return wc.updateMask(keep).rename("class").toInt(), n
 
 
 def change_magnitude(ee, comp_year, comp_ref):
@@ -112,7 +136,7 @@ def stable_threshold(ee, geom, mag):
     """min(max_magnitude, the area's stable_percentile-th percentile of the magnitude) — an ee.Number."""
     t = cfg()["transfer"]
     p = int(t["stable_percentile"])
-    pct = mag.reduceRegion(ee.Reducer.percentile([p]), geometry=geom, scale=int(cfg()["scale_m"]), maxPixels=1e10,
+    pct = mag.reduceRegion(ee.Reducer.percentile([p]), geometry=geom, scale=stats_scale(), maxPixels=1e10,
                            tileScale=TILE_SCALE).get("cva")
     return ee.Number(ee.Algorithms.If(pct, ee.Number(pct).min(float(t["max_magnitude"])), float(t["max_magnitude"])))
 
@@ -121,7 +145,7 @@ def stable_threshold(ee, geom, mag):
 class Model:
     """Composite, labels, sample, forest and maps of one area and year — built lazily as one Earth Engine graph."""
 
-    def __init__(self, geometry: dict[str, Any], year: int, training: Any = None):
+    def __init__(self, geometry: dict[str, Any], year: int, training: Any = None, fallback: Sequence[int] = ()):
         self.ee = ee = _ee()
         c = cfg()
         self.geom = ee.Geometry(geometry)
@@ -129,7 +153,7 @@ class Model:
         self.ref_year = int(c["reference_year"])
         self.scale = int(c["scale_m"])
         self.col, self.features = composite(ee, self.geom, self.year)
-        self.labels, self.dw_images = reference_labels(ee, self.geom)
+        self.labels, self.dw_images = reference_labels(ee, self.geom, fallback)
         self.transfer = self.year != self.ref_year and training is None
         self.threshold = None
         self.stable = None
@@ -168,72 +192,78 @@ class Model:
 
 
 # ----------------------------------------------------------------------------- measurements (raw sums)
-def _rr(m: Model) -> dict[str, Any]:
-    return dict(geometry=m.geom, scale=m.scale, maxPixels=1e10, tileScale=TILE_SCALE)
+def _rr(geom) -> dict[str, Any]:
+    return dict(geometry=geom, scale=stats_scale(), maxPixels=1e10, tileScale=TILE_SCALE)
 
 
 def precheck(geometry: dict[str, Any], year: int) -> dict[str, Any]:
-    """Stage 1 (cheap): scene count of the year and the reference-label pixels per class. One Earth Engine request."""
+    """Stage 1 (cheap): the year's Landsat scenes, Dynamic World images, and the consensus-label area per class (ONE grouped
+    reduction; group no_reference() = no label, so the groups sum to the area). One Earth Engine request."""
     provider.initialize()
     ee = _ee()
     geom = ee.Geometry(geometry)
     col = scenes(ee, geom, year)
     labels, dw_images = reference_labels(ee, geom)
-    area = ee.Image.pixelArea().divide(1e6)
+    area = ee.Image.pixelArea().divide(1e6).rename("km2")
     req = ee.Dictionary({
-        "scenes": col.size(), "spacecraft": col.aggregate_histogram("SPACECRAFT_ID"),
-        "dw_images": dw_images,
-        "label_km2": area.addBands(labels).reduceRegion(ee.Reducer.sum().group(1, "class"), geometry=geom,
-                                                        scale=int(cfg()["scale_m"]), maxPixels=1e10, tileScale=TILE_SCALE),
-        "aoi_km2": area.reduceRegion(ee.Reducer.sum(), geometry=geom, scale=int(cfg()["scale_m"]), maxPixels=1e10, tileScale=TILE_SCALE),
+        "scenes": col.size(), "spacecraft": col.aggregate_histogram("SPACECRAFT_ID"), "dw_images": dw_images,
+        "label_km2": area.addBands(labels.unmask(no_reference())).reduceRegion(ee.Reducer.sum().group(1, "class"), **_rr(geom)),
     })
     with EETimer("lulc")("lulc_precheck [getInfo]"):
         return req.getInfo()
 
 
-def measure(geometry: dict[str, Any], year: int, training: Any = None, validation: Any = None) -> dict[str, Any]:
-    """Stage 2: train the forest and measure the map — class areas, confidence, agreement with WorldCover 2021, and (in
-    benchmark mode) the confusion matrix on independent validation points. One Earth Engine request."""
+def measure(geometry: dict[str, Any], year: int, training: Any = None, validation: Any = None,
+            fallback: Sequence[int] = ()) -> dict[str, Any]:
+    """Stage 2: train the forest and measure the map in ONE grouped reduction over (map class × WorldCover class) pairs:
+    [km², low-confidence km², confidence × km², stable km²]. Benchmark mode adds the error matrix of independent points."""
     provider.initialize()
-    m = Model(geometry, year, training)
+    m = Model(geometry, year, training, fallback)
     ee = m.ee
-    k = n_classes()
+    k1 = n_classes() + 1
     area = ee.Image.pixelArea().divide(1e6).rename("km2")
     low = float(cfg()["confidence"]["low"])
-    rr = _rr(m)
-    by_class = ee.Image.cat([area, area.updateMask(m.confidence.lt(low)).unmask(0).rename("low_km2"),
-                             m.confidence.multiply(area).rename("conf_x_km2"), m.cls]
-                            ).reduceRegion(ee.Reducer.sum().repeat(3).group(3, "class"), **rr)
-    wc = worldcover5(ee)
-    pair = m.cls.multiply(k).add(wc).rename("pair")
-    agreement = area.addBands(pair).reduceRegion(ee.Reducer.sum().group(1, "pair"), **rr)
-    req: dict[str, Any] = {
-        "sample": m.sample.aggregate_histogram("class"),
-        "by_class": by_class, "agreement": agreement,
-        "aoi_km2": area.reduceRegion(ee.Reducer.sum(), **rr),
-    }
+    stable = area.updateMask(m.stable).unmask(0) if m.transfer else ee.Image.constant(0).toFloat()
+    pair = m.cls.multiply(k1).add(worldcover5(ee).unmask(no_reference())).rename("pair")
+    pairs = ee.Image.cat([area, area.updateMask(m.confidence.lt(low)).unmask(0).rename("low_km2"),
+                          m.confidence.multiply(area).rename("conf_x_km2"), stable.rename("stable_km2"), pair]
+                         ).reduceRegion(ee.Reducer.sum().repeat(4).group(4, "pair"), **_rr(m.geom))
+    req: dict[str, Any] = {"sample": m.sample.aggregate_histogram("class"), "pairs": pairs}
     if m.transfer:
-        req["transfer"] = ee.Dictionary({"threshold": m.threshold,
-                                         "stable_km2": area.updateMask(m.stable).reduceRegion(ee.Reducer.sum(), **rr).get("km2")})
+        req["threshold"] = m.threshold
     if validation is not None:
         prop = cfg()["benchmark"]["class_property"]
         # The mapped class is renamed so it cannot overwrite the points' own "class" property.
         tested = m.cls.rename("predicted").sampleRegions(collection=validation, properties=[prop], scale=m.scale, tileScale=TILE_SCALE)
-        req["validation"] = tested.errorMatrix(prop, "predicted", list(range(k))).array()
-        req["validation_points"] = tested.size()
+        req["validation"] = tested.errorMatrix(prop, "predicted", list(range(n_classes()))).array()
     with EETimer("lulc")("lulc_measure [getInfo]"):
         return ee.Dictionary(req).getInfo()
 
 
-def transitions(geometry: dict[str, Any], from_year: int, to_year: int) -> dict[str, Any]:
-    """Area (km²) of every from-class → to-class pair between two years' maps (one Earth Engine request)."""
+def transitions(geometry: dict[str, Any], from_year: int, to_year: int, fallback_from: Sequence[int] = (),
+                fallback_to: Sequence[int] = ()) -> dict[str, Any]:
+    """Area (km²) of every from-class → to-class pair between two years' maps (one grouped reduction)."""
     provider.initialize()
-    a, b = Model(geometry, from_year), Model(geometry, to_year)
+    a, b = Model(geometry, from_year, fallback=fallback_from), Model(geometry, to_year, fallback=fallback_to)
     ee = a.ee
     pair = a.cls.multiply(n_classes()).add(b.cls).rename("pair")
-    req = ee.Image.pixelArea().divide(1e6).addBands(pair).reduceRegion(ee.Reducer.sum().group(1, "pair"), **_rr(a))
+    req = ee.Image.pixelArea().divide(1e6).addBands(pair).reduceRegion(ee.Reducer.sum().group(1, "pair"), **_rr(a.geom))
     with EETimer("lulc")("lulc_transitions [getInfo]"):
         return req.getInfo()
+
+
+def validation_points(geometry: dict[str, Any], year: int, per_class: int, seed: int, fallback: Sequence[int] = ()) -> list[dict[str, Any]]:
+    """Stratified random points of the year's map (equal number per mapped class, the usual design for an accuracy
+    assessment): [{lon, lat, map_class}]. One Earth Engine request."""
+    provider.initialize()
+    m = Model(geometry, year, fallback=fallback)
+    codes = [k.code for k in MC.lulc_classes()]
+    fc = m.cls.stratifiedSample(numPoints=per_class, classBand="class", region=m.geom, scale=m.scale, seed=seed,
+                                classValues=codes, classPoints=[per_class] * len(codes), geometries=True, tileScale=TILE_SCALE)
+    with EETimer("lulc")("lulc_validation_points [getInfo]"):
+        feats = fc.getInfo()["features"]
+    return [{"lon": f["geometry"]["coordinates"][0], "lat": f["geometry"]["coordinates"][1], "map_class": int(f["properties"]["class"])}
+            for f in feats]
 
 
 def asset_exists(asset_id: str) -> bool:
@@ -246,16 +276,17 @@ def asset_exists(asset_id: str) -> bool:
 
 
 # ----------------------------------------------------------------------------- map tiles
-def layer_image(layer: str, geometry: dict[str, Any], year: int, to_year: int | None = None, training: Any = None):
+def layer_image(layer: str, geometry: dict[str, Any], year: int, to_year: int | None = None, training: Any = None,
+                fallback: Sequence[int] = (), fallback_to: Sequence[int] = ()):
     classes = MC.lulc_classes()
     palette = [c.color.lstrip("#") for c in classes]
     if layer == "lulc":
-        return Model(geometry, year, training).cls.visualize(min=0, max=len(classes) - 1, palette=palette)
+        return Model(geometry, year, training, fallback).cls.visualize(min=0, max=len(classes) - 1, palette=palette)
     if layer == "confidence":
         pal = [p.lstrip("#") for p in cfg()["confidence"]["palette"]]
-        return Model(geometry, year, training).confidence.visualize(min=1.0 / len(classes), max=1.0, palette=pal)
+        return Model(geometry, year, training, fallback).confidence.visualize(min=1.0 / len(classes), max=1.0, palette=pal)
     if layer == "change" and to_year is not None:
-        a, b = Model(geometry, year).cls, Model(geometry, to_year).cls
+        a, b = Model(geometry, year, fallback=fallback).cls, Model(geometry, to_year, fallback=fallback_to).cls
         return b.updateMask(a.neq(b)).visualize(min=0, max=len(classes) - 1, palette=palette)   # changed pixels, new class
     raise EarthEngineError("unknown_layer", f"Unknown land-cover layer {layer!r}.")
 
@@ -265,7 +296,7 @@ def mapid_key(aid: str, layer: str, year: int, to_year: int | None, version: str
 
 
 def tile_url(aid: str, layer: str, year: int, geometry: dict[str, Any], version: str, to_year: int | None = None,
-             training_loader: Callable[[], Any] | None = None) -> str:
+             training_loader: Callable[[], Any] | None = None, fallback: Sequence[int] = (), fallback_to: Sequence[int] = ()) -> str:
     """Tile template (map ID cached; one build per layer at a time)."""
     key = mapid_key(aid, layer, year, to_year, version)
     cached = provider.cached_mapid(key)
@@ -277,7 +308,7 @@ def tile_url(aid: str, layer: str, year: int, geometry: dict[str, Any], version:
             return cached
         provider.initialize()
         training = training_loader() if training_loader else None
-        img = layer_image(layer, geometry, year, to_year, training)
+        img = layer_image(layer, geometry, year, to_year, training, fallback, fallback_to)
         url = _ee().data.getMapId({"image": img})["tile_fetcher"].url_format
         provider.store_mapid(key, url)
         return url

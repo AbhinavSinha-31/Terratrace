@@ -20,8 +20,11 @@ client = TestClient(app, raise_server_exceptions=False)
 LEAKS = ["Traceback", "C:\\", "googleapis", "EEException", "credential", "boom"]
 GEOM = {"type": "Polygon", "coordinates": [[[77.30, 28.55], [77.40, 28.55], [77.40, 28.62], [77.30, 28.62], [77.30, 28.55]]]}
 
-PRE = {"scenes": 40, "spacecraft": {"LANDSAT_8": 22, "LANDSAT_9": 18}, "dw_images": 60, "aoi_km2": {"area": 100.0},
-       "label_km2": {"groups": [{"class": 0, "sum": 1.0}, {"class": 1, "sum": 20.0}, {"class": 3, "sum": 30.0}]}}
+# Consensus-label km² per class; group 5 = no label (the groups sum to the 100.5 km² area). At 30 m one pixel is 0.0009 km²:
+# trees 0.1 km² = 111 pixels and bare 0 -> below the 200-sample minimum -> WorldCover-only fallback for classes 2 and 4.
+PRE = {"scenes": 40, "spacecraft": {"LANDSAT_8": 22, "LANDSAT_9": 18}, "dw_images": 60,
+       "label_km2": {"groups": [{"class": 0, "sum": 1.0}, {"class": 1, "sum": 20.0}, {"class": 2, "sum": 0.1},
+                                {"class": 3, "sum": 30.0}, {"class": 5, "sum": 49.4}]}}
 
 
 def _pairs(m):
@@ -29,13 +32,20 @@ def _pairs(m):
     return {"groups": [{"pair": i * 5 + j, "sum": v} for i, row in enumerate(m) for j, v in enumerate(row) if v]}
 
 
-# Map: water 2, built 30, trees 10, crops 50, bare 8 km² (100 in all). Agreement diagonal 2 + 25 + 6 + 40 + 2 = 75 → 75 %.
+# Map vs WorldCover (km²): water 2, built 30, trees 10, crops 50, bare 8 where WorldCover has a class, plus 0.5 km² of water
+# where it has none (column 5). Agreement diagonal 2 + 25 + 6 + 40 + 2 = 75 of 100 compared -> 75 %.
 MATRIX = [[2, 0, 0, 0, 0], [0, 25, 0, 3, 2], [0, 0, 6, 4, 0], [0, 5, 2, 40, 3], [0, 2, 0, 4, 2]]
-RAW = {"sample": {"0": 120, "1": 500, "2": 20, "3": 500, "4": 300},
-       "by_class": {"groups": [{"class": 0, "sum": [2.0, 0.2, 1.8]}, {"class": 1, "sum": [30.0, 3.0, 27.0]},
-                               {"class": 2, "sum": [10.0, 5.0, 6.0]}, {"class": 3, "sum": [50.0, 10.0, 40.0]},
-                               {"class": 4, "sum": [8.0, 4.0, 5.0]}]},
-       "agreement": _pairs(MATRIX), "aoi_km2": {"km2": 100.0}}
+LOW = [0.1, 0.1, 0.5, 0.2, 0.5]          # low-confidence share per map class
+CONF = [0.9, 0.9, 0.6, 0.8, 0.625]       # mean confidence per map class
+
+
+def _measured(m, extra=((0, 5, 0.5),), stable=0.0):
+    """Raw measure() pairs: group (map class x 6 + WorldCover class) -> [km², low km², confidence x km², stable km²]."""
+    cells = [(i, j, v) for i, row in enumerate(m) for j, v in enumerate(row) if v] + list(extra)
+    return {"groups": [{"pair": i * 6 + j, "sum": [v, v * LOW[i], v * CONF[i], v * stable]} for i, j, v in cells]}
+
+
+RAW = {"sample": {"0": 120, "1": 300, "2": 150, "3": 300, "4": 290}, "pairs": _measured(MATRIX)}
 
 
 @pytest.fixture(autouse=True)
@@ -54,6 +64,7 @@ def fresh(monkeypatch):
     monkeypatch.setattr(P.EarthEngineProvider, "credentials_configured", staticmethod(lambda: True))
     monkeypatch.setitem(P.RESTRICTED_MODE, "seen_at", None)
     monkeypatch.setattr(lulc, "benchmark_assets", lambda aid, year: None)
+    monkeypatch.setattr(lulc, "_sleep", lambda s: None)
     yield
     for d in (lulc._memory, lulc._failures, lulc._running, lulc._progress):
         d.clear()
@@ -63,7 +74,7 @@ def fresh(monkeypatch):
 def ee(monkeypatch):
     calls = []
     monkeypatch.setattr(L, "precheck", lambda g, y: (calls.append(("pre", y)), json.loads(json.dumps(PRE)))[1])
-    monkeypatch.setattr(L, "measure", lambda g, y, *a: (calls.append(("measure", y)), json.loads(json.dumps(RAW)))[1])
+    monkeypatch.setattr(L, "measure", lambda g, y, *a, fallback=(): (calls.append(("measure", y, tuple(fallback))), json.loads(json.dumps(RAW)))[1])
     return calls
 
 
@@ -87,7 +98,8 @@ def test_five_classes_from_config_with_unique_source_mappings():
 def test_method_parameters_match_the_specification():
     c = MC.lulc()
     assert c["classifier"] == {"trees": 200, "seed": 42}
-    assert c["labels"]["dw_min_probability"] == 0.6 and c["reference_year"] == 2021
+    assert c["labels"]["dw_min_agreement_frequency"] == 0.6 and c["reference_year"] == 2021
+    assert c["labels"]["min_samples_per_class"] == 200 and c["stats_scale_m"] == 90 and c["scale_m"] == 30
     assert c["landsat"]["percentiles"] == [25, 50, 75]
     assert L.feature_names()[:3] == ["SR_B2_p25", "SR_B2_p50", "SR_B2_p75"]
     assert len(L.feature_names()) == (6 + 3) * 3 and {"NDVI_p50", "NDBI_p50", "MNDWI_p50"} <= set(L.feature_names())
@@ -98,8 +110,14 @@ def test_a_mapping_that_repeats_a_source_class_is_rejected():
         MC.class_mapping({"0": [80], "1": [80]})
 
 
-def test_method_version_follows_the_config(monkeypatch):
+def test_method_version_follows_the_config_but_not_limits_or_benchmark_settings(monkeypatch):
     v = MC.lulc_version()
+    limits = json.loads(json.dumps(MC.raw()))
+    limits["lulc"]["max_aoi_km2"] = 1234
+    limits["lulc"]["tile_scale"] = 4
+    limits["lulc"]["benchmark"]["validation_points_per_class"] = 99
+    monkeypatch.setattr(MC, "raw", lambda: limits)
+    assert MC.lulc_version() == v
     changed = json.loads(json.dumps(MC.raw()))
     changed["lulc"]["classifier"]["trees"] = 100
     monkeypatch.setattr(MC, "raw", lambda: changed)
@@ -108,7 +126,7 @@ def test_method_version_follows_the_config(monkeypatch):
 
 # ----------------------------------------------------------------------------- interpretation
 def test_agreement_is_area_weighted_and_never_called_accuracy():
-    a = lulc.agreement_from_pairs({int(g["pair"]): g["sum"] for g in RAW["agreement"]["groups"]}, 5)
+    a = lulc.agreement_from_pairs({int(g["pair"]): g["sum"] for g in _pairs(MATRIX)["groups"]}, 5)
     assert a["overall"] == 0.75 and a["compared_km2"] == 100.0
     built = a["per_class"][1]
     assert built["map_agreement"] == round(25 / 30, 4)          # of what we mapped built-up, WorldCover agrees on 25/30
@@ -127,19 +145,28 @@ def test_accuracy_from_independent_points_overall_kappa_producers_users():
     assert acc["per_class"][4]["producers_accuracy"] is None
 
 
+def test_classes_short_of_consensus_samples_fall_back_to_worldcover_only():
+    assert lulc.fallback_classes(PRE) == [2, 4]
+
+
 def test_parse_ready_map():
-    d = lulc.parse(PRE, RAW, year=2021)
-    assert d["status"] == "READY" and d["classified_km2"] == 100.0
-    assert [c["area_km2"] for c in d["classes"]] == [2.0, 30.0, 10.0, 50.0, 8.0]
+    d = lulc.parse(PRE, RAW, year=2021, fallback=[2, 4])
+    assert d["status"] == "READY" and d["classified_km2"] == 100.5 and d["aoi_km2"] == 100.5 and d["stats_scale_m"] == 90
+    assert [c["area_km2"] for c in d["classes"]] == [2.5, 30.0, 10.0, 50.0, 8.0]
     assert sum(c["share"] for c in d["classes"]) == pytest.approx(1.0)
     assert d["classes"][2]["low_confidence_share"] == 0.5 and d["classes"][3]["mean_confidence"] == 0.8
-    assert d["agreement"]["overall"] == 0.75 and d["training"]["mode"] == "reference_agreement"
-    assert d["flags"] == ["Tree cover: only 20 training points (fewer than 30); its area is less certain."]
-    assert "accuracy" not in d                                   # no validation points → no accuracy
+    assert d["agreement"]["overall"] == 0.75 and d["agreement"]["compared_km2"] == 100.0   # only where WorldCover has a class
+    assert d["training"]["mode"] == "reference_agreement"
+    assert d["labels"]["fallback_classes"] == ["Tree cover", "Bare / open land"]
+    assert d["classes"][2]["label_source"] == "WorldCover only (fallback)"
+    assert d["flags"][:2] == ["Tree cover: too few consensus labels; trained on WorldCover-only labels (fallback).",
+                              "Bare / open land: too few consensus labels; trained on WorldCover-only labels (fallback)."]
+    assert "Water: only 120 training points (fewer than 200); its area is less certain." in d["flags"]
+    assert "60 %" in d["labels"]["rule"] and "accuracy" not in d   # no validation points -> no accuracy
 
 
 def test_other_years_say_they_used_label_transfer_and_that_worldcover_is_2021():
-    raw = {**RAW, "transfer": {"threshold": 0.05, "stable_km2": 60.0}}
+    raw = {**RAW, "pairs": _measured(MATRIX, extra=(), stable=0.6), "threshold": 0.05}
     d = lulc.parse(PRE, raw, year=2015)
     assert d["training"]["mode"] == "label_transfer" and d["training"]["transfer"]["stable_share"] == 0.6
     assert "2021" in d["agreement"]["note"] and "real change" in d["agreement"]["note"]
@@ -168,7 +195,8 @@ def test_transitions_matrix_net_change_and_top_flows():
 # ----------------------------------------------------------------------------- jobs and cache
 def test_run_stores_the_map_with_progress_stages_and_opens_it_without_earth_engine(ee, aid):
     d = lulc.start(aid, 2021)
-    assert d["status"] == "READY" and ee == [("pre", 2021), ("measure", 2021)]
+    assert d["status"] == "READY" and ee == [("pre", 2021), ("measure", 2021, (2, 4))]   # fallback classes passed on
+    assert lulc.fallback_for(aid, 2021) == (2, 4)
     assert {l["id"] for l in d["layers"]} == {"lulc", "confidence"}
     ee.clear()
     again = lulc.status(aid, 2021)
@@ -211,13 +239,43 @@ def test_change_needs_both_years_then_runs_once(ee, aid, monkeypatch):
     lulc.start(aid, 2015)
     lulc.start(aid, 2021)
     calls = []
-    monkeypatch.setattr(L, "transitions", lambda g, a, b: (calls.append((a, b)), _pairs([[1, 0, 0, 0, 0], [0, 9, 0, 0, 0],
+    monkeypatch.setattr(L, "transitions", lambda g, a, b, fa, fb: (calls.append((a, b, fa, fb)), _pairs([[1, 0, 0, 0, 0], [0, 9, 0, 0, 0],
                                                                                          [0, 0, 0, 0, 0], [0, 4, 0, 6, 0], [0, 0, 0, 0, 0]]))[1])
     d = lulc.change_start(aid, 2015, 2021)
-    assert d["status"] == "READY" and calls == [(2015, 2021)] and d["changed_km2"] == 4.0
+    assert d["status"] == "READY" and calls == [(2015, 2021, (2, 4), (2, 4))] and d["changed_km2"] == 4.0
     assert d["layers"][0]["tiles"][0].endswith("/lulcchange/2015/2021/{z}/{x}/{y}")
     lulc.change_start(aid, 2015, 2021)
-    assert calls == [(2015, 2021)]
+    assert len(calls) == 1
+
+
+def test_one_earth_engine_job_at_a_time_answers_busy_instead_of_queueing(ee, aid):
+    running = concurrent.futures.Future()            # another job, still running
+    lulc._running["other-job"] = running
+    d = lulc.start(aid, 2021)
+    assert d["status"] == "UNAVAILABLE" and d["reason_code"] == "ee_busy" and d["retryable"] is True
+    assert "busy" in d["reason"] and ee == []
+    running.set_result(None)
+    assert lulc.start(aid, 2021)["status"] == "READY"
+
+
+def test_a_concurrency_refusal_is_retried_then_succeeds(monkeypatch, ee, aid):
+    tries = []
+    real = L.precheck
+
+    def flaky(g, y):
+        tries.append(y)
+        if len(tries) == 1:
+            raise RuntimeError("Too many concurrent aggregations.")
+        return real(g, y)
+    monkeypatch.setattr(L, "precheck", flaky)
+    assert lulc.start(aid, 2021)["status"] == "READY" and len(tries) == 2
+
+
+def test_persistent_concurrency_refusal_is_a_friendly_busy_message_not_stored(monkeypatch, aid):
+    monkeypatch.setattr(L, "precheck", lambda g, y: (_ for _ in ()).throw(RuntimeError("EEException: Too many concurrent aggregations.")))
+    d = lulc.start(aid, 2021)
+    assert d["status"] == "UNAVAILABLE" and d["reason_code"] == "ee_busy" and d["retryable"] is True
+    assert not any(x in json.dumps(d) for x in LEAKS) and lulc.stored(aid, 2021) is None
 
 
 # ----------------------------------------------------------------------------- API

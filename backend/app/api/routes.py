@@ -587,9 +587,10 @@ async def _lulc_tile(request: Request, aid: str, layer: str, year: int, to_year:
         geometry = analysis.analysis_target(aoi)["geometry"]
         v = lulc.version()
         loader = lulc.training_loader(aid, year) if to_year is None else None
+        fallback, fallback_to = lulc.fallback_for(aid, year), (lulc.fallback_for(aid, to_year) if to_year else ())
 
         async def template() -> str:
-            return await asyncio.to_thread(lulc_ee.tile_url, aid, layer, year, geometry, v, to_year, loader)
+            return await asyncio.to_thread(lulc_ee.tile_url, aid, layer, year, geometry, v, to_year, loader, fallback, fallback_to)
 
         key = tile_cache.cache_key(f"lulc-{layer}-{to_year}-{v}{'-bench' if loader else ''}", aid, year, z, x, y)
         return await _serve_tile(request, key, z, x, y, template, lambda: ee_provider.drop_mapid(lulc_ee.mapid_key(aid, layer, year, to_year, v)))

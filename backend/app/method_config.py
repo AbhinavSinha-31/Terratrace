@@ -53,9 +53,14 @@ def class_mapping(table: dict[str, list[int]]) -> dict[int, int]:
     return out
 
 
+# Settings that cannot change a land-cover number: area limits (which areas may run), Earth Engine memory headroom, and
+# the benchmark asset settings (a benchmark result is stored under its own key).
+NOT_IN_VERSION = ("max_aoi_km2", "min_aoi_km2", "tile_scale", "benchmark")
+
+
 def lulc_version() -> str:
-    """Method version of the land-cover maps: changes whenever any [lulc] parameter changes."""
-    blob = json.dumps(lulc(), sort_keys=True, default=str)
+    """Method version of the land-cover maps: changes whenever a [lulc] parameter that affects a result changes."""
+    blob = json.dumps({k: v for k, v in lulc().items() if k not in NOT_IN_VERSION}, sort_keys=True, default=str)
     return "lulc-1-" + hashlib.sha256(blob.encode()).hexdigest()[:8]
 
 
