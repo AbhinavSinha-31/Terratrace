@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { ChangeEvent, ChangeType, Severity, StudyArea } from '../../data/contracts';
-import { useAreaContext, useBasemaps, useCandidateAoi, useCurrentBundle, useImageryDecision, useLulc, useLulcChange, useQuickScan, useReadyResults, useSelectedAoi, useStudyAreas } from '../../data/queries';
+import { useAreaContext, useBasemaps, useCandidateAoi, useCurrentBundle, useImageryDecision, useLulc, useLulcChange, useReadyResults, useSelectedAoi, useStudyAreas } from '../../data/queries';
 import { selectCandidate, useUi } from '../../state/store';
 import { EXPLORE_REGIONS } from '../../lib/regions';
 import { squareAround } from '../../lib/geo';
@@ -40,10 +40,11 @@ export function MapCanvas({ role, year, onReady, style }: Props) {
   // Reference context layers of the open study only (shown whatever the analysis status; off until toggled).
   const contextLayers = useAreaContext(aoiId).data?.layers ?? null;
   const contextOn = useUi((s) => s.contextLayers);
-  // Quick-scan layers of the open area (only once its scan is READY; nothing is drawn before).
-  const qs = useUi((s) => s.quickScan);
-  const quickLayers = useQuickScan(aoiId, qs.year, qs.season).data?.layers ?? null;
-  const quickOn = qs.layer;
+  // Quick-scan layers are no longer drawn: land cover comes from the any-city map below, and the quick scan's surface
+  // temperature is withheld until the multi-period UHI method replaces it. (An LST layer switched on earlier in the
+  // session must not stay on the map with no toggle left to switch it off.)
+  const quickLayers = null;
+  const quickOn = null;
   // Any-city land-cover layer of the open area (only once its map — or change table — is READY).
   const lv = useUi((s) => s.lulc);
   const lulcOwn = lv.aoi === aoiId ? lv : null;
