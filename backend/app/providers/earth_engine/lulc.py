@@ -25,7 +25,7 @@ from __future__ import annotations
 from typing import Any, Callable, Sequence
 
 from ... import method_config as MC
-from .provider import DW_LABELS, TILE_SCALE, EarthEngineError, EETimer, _ee, provider
+from .provider import TILE_SCALE, EarthEngineError, EETimer, _ee, provider
 
 INDICES = ("NDVI", "NDBI", "MNDWI")
 LAYERS = ("lulc", "confidence")
