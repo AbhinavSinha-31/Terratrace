@@ -90,8 +90,9 @@ The forest-change area limit (`TT_INTERACTIVE_MAX_KM2`, 1,500 km²) stays as it 
 | D3 | Path routes with `react-router`? | **Later.** Hash routes stay; Netlify needs no redirect until then |
 | D4 | PostGIS for areas? | **Later** (jsonb + bbox for now) |
 | D5 | Backend host | **Render now, Cloud Run later** (2.2) |
-| D6 | Daily limits per user | **5 quick scans, 3 forest analyses, 5 LULC runs** per user per day, **plus a global daily cap** (numbers still to set; the 2026-10-25 proposal was 100 scans / 30 analyses). Proposed: only a run that starts Earth Engine work counts; opening a stored or cached result is free |
+| D6 | Daily limits | Per user per day: **5 quick scans, 3 forest analyses, 5 LULC runs**. Global per day: **100 quick scans, 30 live forest analyses, 50 LULC runs**. **Opening a stored or cached result is free and never counts toward any limit**; only a run that starts Earth Engine work counts. Every run logs its Earth Engine compute (EECU) so the limits can be tuned later |
 | D7 | Community start | **After 4 December 2026** |
+| D8 | Gemini 18+ (decided 2026-11-24) | **The chat requires sign-in**, with a one-time "I confirm I am 18 or older" checkbox at sign-up, stored on the profile |
 
 ## 5. What is left, in order
 
@@ -103,12 +104,12 @@ Estimates are working days and approximate. Each step ends with the tests green,
 | **B. Multi-period UHI in the app** | Move `uhi_periods.py` into a backend service with a cache and routes (zone masks, per-date UHI, period summary); a heat panel in the Land tab; chat facts; tests. Then retire quick-scan land cover and LST (section 3) | 4–6 |
 | **C. Foundations left from 2026-10-25** | GitHub Actions CI (backend pytest, analysis pytest, frontend typecheck + build + Vitest). Derive the year constants from the date (`frontend/src/lib/time.ts` ends at 2025/2026, so it goes stale in January 2027). Dataset-version config for Hansen and the EOX mosaic year. Fix `check-data-integrity.mjs` (stale against `main`). Make `/api/chat/stats` admin-only. Re-check the other leftovers from the 2026-10-25 list | 2–3 |
 | **D. Netlify** | Section 2.1: `netlify.toml`, environment variables, CORS on Render, Supabase URLs, docs, remove the Vercel files. Your step: run `20261118090000_repair_data_api.sql` and `20261120090000_avatars_storage.sql` on the hosted project (`PGRST205`) | 1 |
-| **E. Sign-in and daily limits** | D1: magic link / code only. D2: sign-in required for new forest analyses, LULC runs and quick scans. D6: a `usage_daily` table written only by the backend (secret key), per-user limits and a global cap, enforced before any Earth Engine call. A `user_roles` table (admin). Frontend sign-in prompt and "n of 5 left today". Tests: anonymous, user, over the limit, admin | 3–4 |
+| **E. Sign-in and daily limits** | D1: magic link / code only. D2: sign-in required for new forest analyses, LULC runs and quick scans. D6: a `usage_daily` table written only by the backend (secret key), per-user limits and the global caps, enforced before any Earth Engine call; stored and cached results bypass the counters. EECU per run logged with the run (kind, area, km², user) for tuning. D8: the chat requires sign-in; an 18+ confirmation checkbox at sign-up, stored on the profile and checked by the backend before a chat answer. A `user_roles` table (admin). Frontend sign-in prompt and "n of 5 left today". Tests: anonymous, user, over the user limit, over the global cap, cached result not counted, chat without 18+ refused, admin | 4–5 |
 | **F. Backend-written snapshots** | Today the browser writes the `saved_scans` summary. Move it to a backend route that reads its own stored result, so a saved or shared number cannot be forged. Extend saving to LULC and UHI results | 1–2 |
 | **G. Production backend on Render** | Jobs and saved records in Postgres (no longer in memory or `/tmp`), so a restart or a sleep loses nothing; paid instance + disk if you choose; `DEPLOY.md` updated; first deploy with your OK | 3–4 |
 | **H. Community, from 4 Dec** | On top of the existing core: reports and an admin moderation queue (hide / remove / ban, logged); Hot / New / Top ranking and full-text search; accepted answers and reputation on profiles; discussion threads on the case study and on analyses; per-user write limits; profanity and spam rules; legal pages (privacy, terms, content policy). Community text never enters chat facts | 8–11 |
 | **I. Hardening and launch** | CSP in `netlify.toml`; Sentry; structured logs; nightly database backup and a keep-alive (Supabase free projects pause after 7 idle days); Gemini paid tier; Playwright end-to-end tests against a test Supabase project; a short load test | 3–4 |
-| | **Total before launch** | **≈ 26–36** |
+| | **Total before launch** | **≈ 27–37** |
 | **J. Cloud Run (later)** | Section 2.2: keyless Earth Engine initialisation, instance settings, results in Postgres or Cloud Storage | 2–3 |
 
 Order notes:
@@ -126,8 +127,9 @@ IIT Kharagpur abstract work.
 - **Render Free plan.** Sleep and an ephemeral cache make long jobs unreliable until G.
 - **Supabase free tier.** Projects pause after 7 days without activity, there are no backups, and the built-in email
   has low limits (custom SMTP is needed for magic links at scale).
-- **Gemini terms.** They require 18+ users and a paid tier for EU/UK users. The 18+ label was removed from the UI at
-  your request; this needs a decision before launch (I).
+- **Gemini terms.** They require 18+ users and a paid tier for EU/UK users. 18+ is handled by D8 (sign-in + a one-time
+  confirmation, step E); the paid tier is still to buy (I).
+- **EECU per run.** The global caps (D6) are first guesses; the per-run EECU log is what tunes them.
 - **Scientific trust.** Published analyses must show their method version and stay frozen snapshots (F), so a method
   change never silently alters a published post.
 - **Moderation load.** You are the only admin; spam usually arrives within days of open sign-up.
