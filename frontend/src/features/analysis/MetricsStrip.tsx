@@ -118,7 +118,7 @@ function NoMetrics({ status }: { status: string }) {
           </div>
           {/* The reason is stated once, in the analysis panel; this bar only names the state. */}
           <div className="mt-1 truncate text-[11.5px] text-ink-3" data-testid="no-metrics-detail">
-            {landReady ? `Land cover ${lulc.year} is ready — open the "Land, heat & carbon" tab.` : 'No forest-change figures for this window.'}
+            {landReady ? `Land cover ${lulc.year} is ready — open the "Land cover & carbon" tab.` : 'No forest-change figures for this window.'}
           </div>
         </div>
       </div>

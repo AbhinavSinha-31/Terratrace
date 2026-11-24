@@ -355,3 +355,24 @@ def test_benchmark_assets_rerun_a_stored_map_and_report_true_accuracy(monkeypatc
     assert d["benchmark_assets"] == ["root/t_2021", "root/v_2021"]
     lulc.start(aid, 2022)                                   # a stored benchmark result is not recomputed
     assert len(seen) == 1
+
+
+# ----------------------------------------------------------------------------- carbon over time beside land cover
+def test_carbon_series_works_up_to_the_land_cover_limit_and_respects_the_busy_gate(monkeypatch, aid):
+    from app.services import carbon_series as cs
+    submitted = []
+    monkeypatch.setattr(cs, "stored", lambda a: None)
+    monkeypatch.setattr(cs, "status", lambda a: {"aoi_id": a, "status": "PROCESSING"})
+    monkeypatch.setattr(cs.quickscan, "_submit", lambda fn, *a: submitted.append(a) or concurrent.futures.Future())
+    monkeypatch.setattr(analysis, "analysis_target", lambda aoi: {"geometry": GEOM, "area_km2": 2335.0})
+    cs._running.clear()
+    assert cs.start(aid)["status"] == "PROCESSING" and len(submitted) == 1     # 2,335 km²: above 1,500, within 3,000
+    cs._running.clear()
+    monkeypatch.setattr(analysis, "analysis_target", lambda aoi: {"geometry": GEOM, "area_km2": 3500.0})
+    d = cs.start(aid)
+    assert d["status"] == "UNAVAILABLE" and "3,000 km²" in d["reason"] and len(submitted) == 1
+    monkeypatch.setattr(analysis, "analysis_target", lambda aoi: {"geometry": GEOM, "area_km2": 500.0})
+    lulc._running["map-job"] = concurrent.futures.Future()                    # a land-cover job is running
+    d = cs.start(aid)
+    assert d["reason_code"] == "ee_busy" and d["retryable"] is True and len(submitted) == 1
+    cs._running.clear()

@@ -13,7 +13,7 @@ vi.mock('../../data/queries', () => ({
 }));
 // The panels themselves are tested elsewhere; here only which of them the drawer shows.
 vi.mock('../lulc/LulcPanel', () => ({ LulcPanel: () => <div data-testid="lulc-panel-stub" /> }));
-vi.mock('../quickscan/QuickScanPanel', () => ({ QuickScanPanel: () => <div data-testid="quickscan-stub" /> }));
+vi.mock('../lulc/CarbonPanel', () => ({ CarbonPanel: () => <div data-testid="carbon-stub" /> }));
 vi.mock('./AreaContext', () => ({ AreaContextPanel: () => <div data-testid="context-stub" /> }));
 vi.mock('../chat/AreaChat', () => ({ AreaChat: () => <div data-testid="chat-stub" /> }));
 vi.mock('./Overview', () => ({ Overview: () => <div data-testid="overview-stub" /> }));
@@ -44,6 +44,8 @@ describe('analysis drawer tabs and area limits', () => {
     render(<DrawerBody />);
     expect(tabs()).toEqual(['overview', 'land', 'ask']);
     expect(await screen.findByTestId('lulc-panel-stub')).toBeTruthy();          // opens on the Land tab
+    expect(screen.getByTestId('carbon-stub')).toBeTruthy();                      // carbon beside it; no quick scan
+    expect(screen.getByRole('tab', { name: /Land cover & carbon/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Forest change/ }));
     expect((await screen.findByTestId('forest-too-large')).textContent).toMatch(/Too large for forest change.*2,335 km².*1,500 km²/);
     expect(screen.queryByText(/Run analysis/)).toBeNull();                       // no forest run offered

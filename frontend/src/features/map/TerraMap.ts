@@ -348,7 +348,8 @@ export class TerraMap {
     if (this.destroyed) return;
     const s = this.state;
     const m = this.map;
-    const areas = s.aoi && !s.areas.some((a) => a.id === s.aoi!.id) ? [...s.areas, s.aoi] : s.areas;
+    // While an area is open only ITS outline is drawn; other study areas' outlines appear in Explore.
+    const areas = s.aoi ? [s.aoi] : s.areas;
 
     if (this.changed('areas', areas.map((a) => a.id).join())) {
       (m.getSource('aoi-all') as GeoJSONSource).setData({

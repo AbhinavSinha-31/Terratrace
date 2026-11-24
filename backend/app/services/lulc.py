@@ -362,8 +362,8 @@ def _refusal(aid: str, target: dict[str, Any]) -> dict[str, Any] | None:
 
 def busy() -> bool:
     """Another Earth Engine job (a land-cover map or change, or a quick scan) is running on this server."""
-    from . import quickscan as qs   # noqa: PLC0415
-    return any(not f.done() for f in list(_running.values()) + list(qs._running.values()))
+    from . import carbon_series as cs, quickscan as qs   # noqa: PLC0415
+    return any(not f.done() for f in list(_running.values()) + list(qs._running.values()) + list(cs._running.values()))
 
 
 def _is_busy_error(e: Exception) -> bool:

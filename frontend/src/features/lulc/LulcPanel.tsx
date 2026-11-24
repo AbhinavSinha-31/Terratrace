@@ -166,7 +166,7 @@ export function LulcPanel() {
   // A new area starts from the latest year, change from the first to the last year, no layer shown.
   useEffect(() => {
     if (!cfg) return;
-    if (view.aoi !== aoi) setView({ aoi, year: cfg.last_year, from: cfg.years[0], to: cfg.last_year, layer: null });
+    if (view.aoi !== aoi) setView({ aoi, year: cfg.last_year, from: cfg.years[0], to: cfg.last_year, layer: null, auto: false });
     else if (view.year === null) setView({ year: cfg.last_year, from: view.from ?? cfg.years[0], to: view.to ?? cfg.last_year });
   }, [aoi, cfg, view.aoi, view.year, view.from, view.to, setView]);
   const year = view.year ?? cfg?.last_year ?? null;
@@ -180,6 +180,10 @@ export function LulcPanel() {
   // A map that just finished: refresh the series (chart, scene counts).
   const refetchSeries = series.refetch;
   useEffect(() => { if (d?.status === 'READY') void refetchSeries(); }, [d?.status, d?.year, refetchSeries]);
+  // A stored map opens drawn: the Classes layer is switched on once per area (the user can then switch it off).
+  useEffect(() => {
+    if (d?.status === 'READY' && view.aoi === aoi && !view.auto) setView({ layer: view.layer ?? 'lulc', auto: true });
+  }, [d?.status, aoi, view.aoi, view.auto, view.layer, setView]);
   if (!aoi || !cfg) return null;
   const start = async () => {
     if (!year) return;
@@ -201,7 +205,6 @@ export function LulcPanel() {
         <Menu<number> label="Map year" value={year ?? cfg.last_year} onChange={(y) => setView({ year: y })}
           options={[...years].reverse().map((y) => ({ value: y, label: String(y), meta: series.data?.years.find((s) => s.year === y)?.status === 'READY' ? 'mapped' : undefined }))} />
       </div>
-      <p className="text-[11px] leading-snug text-ink-3">5 classes at {cfg.scale_m} m from {sensors} only (every year the same way), trained for this area. {cfg.agreement_label}, not accuracy.</p>
       {(d?.status === 'READY' || changeReady) && (
         <div className="rounded-md p-3 shadow-[0_0_0_1px_rgba(255,255,255,0.08)]" data-testid="lulc-layer-box">
           <div className="t-label mb-1.5 text-ink-3">Map layer{view.layer === 'lulc' || view.layer === 'confidence' ? ` · ${year}` : ''}</div>
@@ -217,6 +220,7 @@ export function LulcPanel() {
           )}
         </div>
       )}
+      <p className="text-[11px] leading-snug text-ink-3">5 classes at {cfg.scale_m} m from {sensors} only (every year the same way), trained for this area. {cfg.agreement_label}, not accuracy.</p>
       {d?.status === 'NOT_RUN' && (
         <div className="space-y-2" data-testid="lulc-not-run">
           {d.blocked ? <p className="text-[12px] leading-relaxed text-warn" data-testid="lulc-blocked">{d.blocked.reason}</p>

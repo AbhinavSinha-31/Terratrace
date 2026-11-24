@@ -83,6 +83,8 @@ describe('LulcPanel over time', () => {
     expect(screen.getByTestId('lulc-series').textContent).toMatch(/Mapped: 2014, 2025 · not yet: 2016/);
     expect(screen.getByTestId('lulc-scene-counts').textContent).toMatch(/2014: 52.*2016: —.*\(not mapped\).*2025: 49/);
     expect(screen.getByText(/from Landsat 8 only/)).toBeTruthy();
+    expect(useUi.getState().lulc.layer).toBe('lulc');                            // a stored map opens drawn (Classes)
+    expect(screen.getByTestId('lulc-layer-box').compareDocumentPosition(screen.getByTestId('lulc-ready')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId('lulc-change').textContent).toMatch(/Change between/);
   });
 });

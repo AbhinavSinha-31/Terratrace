@@ -304,7 +304,9 @@ function CompareYears({ d }: { d: QuickScan }) {
 }
 
 /** Estimated above-ground tree carbon per ESA CCI epoch (2007–2022) and its change — on request (one EE request). */
-function CarbonOverTime({ aoi }: { aoi: string }) {
+export function CarbonOverTime({ aoi: aoiProp }: { aoi?: string }) {
+  const openAoi = useUi((s) => s.investigation.study?.id ?? null);
+  const aoi = aoiProp ?? openAoi;
   const c = useCarbonSeries(aoi);
   const [busy, setBusy] = useState(false);
   const d = c.data;

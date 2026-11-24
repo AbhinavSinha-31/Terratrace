@@ -17,7 +17,7 @@ import { LayerPanel } from './LayerPanel';
 import { ReportModal } from './ReportModal';
 import { AreaContextPanel } from './AreaContext';
 import { AreaChat } from '../chat/AreaChat';
-import { QuickScanPanel } from '../quickscan/QuickScanPanel';
+import { CarbonPanel } from '../lulc/CarbonPanel';
 import { LulcPanel } from '../lulc/LulcPanel';
 import { useAreaLimits } from '../lulc/limits';
 import { SaveScanButton } from '../account/SaveScanButton';
@@ -49,7 +49,7 @@ export function DrawerBody() {
   const tabs = ([
     ['overview', hasBundle ? 'Overview' : 'Forest change', LayoutDashboard],
     ...(hasBundle ? [['events', 'Events', ListTree]] : []),
-    ...(limits.landCover ? [['land', 'Land, heat & carbon', Leaf]] : []),
+    ...(limits.landCover ? [['land', 'Land cover & carbon', Leaf]] : []),
     ['ask', 'Ask', MessagesSquare],
   ] as [DrawerTab, string, typeof Leaf][]);
   const shown: DrawerTab = tabs.some(([k]) => k === tab) ? (tab as DrawerTab) : 'overview';
@@ -84,7 +84,7 @@ export function DrawerBody() {
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={selected ? `ev-${selected.id}` : shown} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
               {selected ? <EventInspector event={selected} />
-                : shown === 'land' ? <div className="space-y-6"><LulcPanel /><QuickScanPanel /></div>
+                : shown === 'land' ? <div className="space-y-6"><LulcPanel /><CarbonPanel /></div>
                 : !hasBundle ? <ForestStatus landCover={limits.landCover} tooLarge={limits.forestTooLarge} area={limits.area} forestMax={limits.forestMax} onLand={() => setTab('land')} />
                 : shown === 'overview' ? <><Overview /><div className="mt-6"><AreaContextPanel /></div></> : <EventList />}
             </motion.div>
