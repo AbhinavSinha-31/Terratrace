@@ -348,6 +348,12 @@ async def run_lulc(aid: str = _aid(), year: int | None = _year()) -> dict[str, A
     return await asyncio.to_thread(_lulc, lulc.start, aid, year)
 
 
+@router.get("/lulc/{aid}/series")
+def get_lulc_series(aid: str = _aid()) -> dict[str, Any]:
+    """Class areas and Landsat scene counts of every offered year's stored map (read-only; missing years named)."""
+    return _lulc(lulc.series, aid)
+
+
 @router.get("/lulc/{aid}/change")
 def get_lulc_change(aid: str = _aid(), from_year: int = Query(..., alias="from", ge=YEAR_MIN, le=YEAR_MAX),
                     to_year: int = Query(..., alias="to", ge=YEAR_MIN, le=YEAR_MAX)) -> dict[str, Any]:

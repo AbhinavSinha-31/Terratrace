@@ -195,18 +195,18 @@ def test_transitions_matrix_net_change_and_top_flows():
 
 # ----------------------------------------------------------------------------- jobs and cache
 def test_run_stores_the_map_with_progress_stages_and_opens_it_without_earth_engine(ee, aid):
-    d = lulc.start(aid, 2021)
-    assert d["status"] == "READY" and ee == [("pre", 2021), ("measure", 2021, (2, 4))]   # fallback classes passed on
-    assert lulc.fallback_for(aid, 2021) == (2, 4)
+    d = lulc.start(aid, 2022)
+    assert d["status"] == "READY" and ee == [("pre", 2022), ("measure", 2022, (2, 4))]   # fallback classes passed on
+    assert lulc.fallback_for(aid, 2022) == (2, 4)
     assert {l["id"] for l in d["layers"]} == {"lulc", "confidence"}
     ee.clear()
-    again = lulc.status(aid, 2021)
+    again = lulc.status(aid, 2022)
     assert again["status"] == "READY" and ee == []
     assert d["disclaimer"].startswith("Agreement, not accuracy")
 
 
 def test_status_never_computes(ee, aid):
-    assert lulc.status(aid, 2021)["status"] == "NOT_RUN" and ee == []
+    assert lulc.status(aid, 2022)["status"] == "NOT_RUN" and ee == []
 
 
 def test_too_few_scenes_skips_the_forest_and_is_stored(monkeypatch, aid):
@@ -218,45 +218,61 @@ def test_too_few_scenes_skips_the_forest_and_is_stored(monkeypatch, aid):
 
 def test_a_failure_is_unavailable_with_a_public_reason_and_not_stored(monkeypatch, aid):
     monkeypatch.setattr(L, "precheck", lambda g, y: (_ for _ in ()).throw(RuntimeError("boom C:\\secret EEException")))
-    d = lulc.start(aid, 2021)
+    d = lulc.start(aid, 2022)
     assert d["status"] == "UNAVAILABLE" and d["retryable"] is True and not any(x in json.dumps(d) for x in LEAKS)
-    assert lulc.stored(aid, 2021) is None
+    assert lulc.stored(aid, 2022) is None
 
 
 def test_area_above_the_land_cover_cap_is_refused_with_a_clear_message(monkeypatch, aid):
     monkeypatch.setattr(analysis, "analysis_target", lambda aoi: {"geometry": GEOM, "area_km2": 3500.0})
-    d = lulc.start(aid, 2021)
+    d = lulc.start(aid, 2022)
     assert d["status"] == "UNAVAILABLE" and d["reason_code"] == "area_too_large" and "3,000 km²" in d["reason"]
 
 
-def test_invalid_year_is_rejected(aid):
-    with pytest.raises(lulc.LulcError):
-        lulc.validate_year(2005)
+def test_only_the_configured_landsat_8_years_are_offered():
+    assert lulc.years() == [2014, 2016, 2018, 2020, 2022, 2025]
+    assert MC.lulc()["landsat"]["collections"] == ["LANDSAT/LC08/C02/T1_L2"]          # Landsat 8 only, every year
+    for bad in (2005, 2015, 2021):
+        with pytest.raises(lulc.LulcError):
+            lulc.validate_year(bad)
+    assert MC.lulc_version().startswith("lulc-2-")
+
+
+def test_series_lists_every_year_with_class_areas_and_scene_counts_never_computing(ee, aid):
+    lulc.start(aid, 2014)
+    lulc.start(aid, 2025)
+    ee.clear()
+    s = lulc.series(aid)
+    assert [y["year"] for y in s["years"]] == [2014, 2016, 2018, 2020, 2022, 2025] and ee == []
+    y2014 = s["years"][0]
+    assert y2014["status"] == "READY" and y2014["landsat_scenes"] == 40 and y2014["classes"][1] == {"key": "built", "area_km2": 30.0, "share": 0.2985}
+    assert s["years"][1]["status"] == "NOT_RUN"
+    assert client.get(f"/api/lulc/{aid}/series").json()["years"][5]["status"] == "READY"
 
 
 def test_change_needs_both_years_then_runs_once(ee, aid, monkeypatch):
-    st = lulc.change_status(aid, 2015, 2021)
-    assert st["status"] == "NOT_RUN" and st["missing_years"] == [2015, 2021]
-    lulc.start(aid, 2015)
-    lulc.start(aid, 2021)
+    st = lulc.change_status(aid, 2014, 2022)
+    assert st["status"] == "NOT_RUN" and st["missing_years"] == [2014, 2022]
+    lulc.start(aid, 2014)
+    lulc.start(aid, 2022)
     calls = []
     monkeypatch.setattr(L, "transitions", lambda g, a, b, fa, fb: (calls.append((a, b, fa, fb)), _pairs([[1, 0, 0, 0, 0], [0, 9, 0, 0, 0],
                                                                                          [0, 0, 0, 0, 0], [0, 4, 0, 6, 0], [0, 0, 0, 0, 0]]))[1])
-    d = lulc.change_start(aid, 2015, 2021)
-    assert d["status"] == "READY" and calls == [(2015, 2021, (2, 4), (2, 4))] and d["changed_km2"] == 4.0
-    assert d["layers"][0]["tiles"][0].endswith("/lulcchange/2015/2021/{z}/{x}/{y}")
-    lulc.change_start(aid, 2015, 2021)
+    d = lulc.change_start(aid, 2014, 2022)
+    assert d["status"] == "READY" and calls == [(2014, 2022, (2, 4), (2, 4))] and d["changed_km2"] == 4.0
+    assert d["layers"][0]["tiles"][0].endswith("/lulcchange/2014/2022/{z}/{x}/{y}")
+    lulc.change_start(aid, 2014, 2022)
     assert len(calls) == 1
 
 
 def test_one_earth_engine_job_at_a_time_answers_busy_instead_of_queueing(ee, aid):
     running = concurrent.futures.Future()            # another job, still running
     lulc._running["other-job"] = running
-    d = lulc.start(aid, 2021)
+    d = lulc.start(aid, 2022)
     assert d["status"] == "UNAVAILABLE" and d["reason_code"] == "ee_busy" and d["retryable"] is True
     assert "busy" in d["reason"] and ee == []
     running.set_result(None)
-    assert lulc.start(aid, 2021)["status"] == "READY"
+    assert lulc.start(aid, 2022)["status"] == "READY"
 
 
 def test_a_concurrency_refusal_is_retried_then_succeeds(monkeypatch, ee, aid):
@@ -269,14 +285,14 @@ def test_a_concurrency_refusal_is_retried_then_succeeds(monkeypatch, ee, aid):
             raise RuntimeError("Too many concurrent aggregations.")
         return real(g, y)
     monkeypatch.setattr(L, "precheck", flaky)
-    assert lulc.start(aid, 2021)["status"] == "READY" and len(tries) == 2
+    assert lulc.start(aid, 2022)["status"] == "READY" and len(tries) == 2
 
 
 def test_persistent_concurrency_refusal_is_a_friendly_busy_message_not_stored(monkeypatch, aid):
     monkeypatch.setattr(L, "precheck", lambda g, y: (_ for _ in ()).throw(RuntimeError("EEException: Too many concurrent aggregations.")))
-    d = lulc.start(aid, 2021)
+    d = lulc.start(aid, 2022)
     assert d["status"] == "UNAVAILABLE" and d["reason_code"] == "ee_busy" and d["retryable"] is True
-    assert not any(x in json.dumps(d) for x in LEAKS) and lulc.stored(aid, 2021) is None
+    assert not any(x in json.dumps(d) for x in LEAKS) and lulc.stored(aid, 2022) is None
 
 
 # ----------------------------------------------------------------------------- API
@@ -284,18 +300,18 @@ def test_api_config_status_run_and_change(ee, aid):
     cfg = client.get("/api/lulc-config").json()
     assert [c["name"] for c in cfg["classes"]] == ["Water", "Built-up", "Tree cover", "Cropland", "Open land (grass, shrub, bare)"]
     assert cfg["agreement_label"] == "Agreement with reference maps" and cfg["max_aoi_km2"] == 3000
-    assert client.get(f"/api/lulc/{aid}?year=2021").json()["status"] == "NOT_RUN"
-    r = client.post(f"/api/lulc/{aid}?year=2021")
+    assert client.get(f"/api/lulc/{aid}?year=2025").json()["status"] == "NOT_RUN"
+    r = client.post(f"/api/lulc/{aid}?year=2025")
     assert r.status_code == 200 and r.json()["status"] == "READY"
-    assert client.get(f"/api/lulc/{aid}/change?from=2015&to=2021").json()["missing_years"] == [2015]
+    assert client.get(f"/api/lulc/{aid}/change?from=2014&to=2025").json()["missing_years"] == [2014]
     assert client.get(f"/api/lulc/{aid}?year=1990").status_code == 422
-    assert client.get("/api/lulc/aoi-000000000000?year=2021").status_code == 404
+    assert client.get("/api/lulc/aoi-000000000000?year=2025").status_code == 404
 
 
 def test_tiles_need_a_stored_map(aid):
-    r = client.get(f"/api/tiles/{aid}/lulc/lulc/2021/10/731/425")
+    r = client.get(f"/api/tiles/{aid}/lulc/lulc/2025/10/731/425")
     assert r.status_code == 404
-    assert client.get(f"/api/tiles/{aid}/lulc/other/2021/10/731/425").status_code == 422
+    assert client.get(f"/api/tiles/{aid}/lulc/other/2025/10/731/425").status_code == 422
 
 
 def test_search_results_carry_the_place_outline_only_for_polygons():
@@ -321,7 +337,7 @@ def test_benchmark_asset_ids_use_the_configured_area_name(monkeypatch):
 
 
 def test_benchmark_assets_rerun_a_stored_map_and_report_true_accuracy(monkeypatch, ee, aid):
-    assert lulc.start(aid, 2021)["training"]["mode"] == "reference_agreement"
+    assert lulc.start(aid, 2022)["training"]["mode"] == "label_transfer"
     monkeypatch.setattr(lulc, "benchmark_assets", lambda a, y: ("root/t_2021", "root/v_2021"))
 
     class FakeEE:
@@ -333,9 +349,9 @@ def test_benchmark_assets_rerun_a_stored_map_and_report_true_accuracy(monkeypatc
     matrix = [[10, 0, 0, 0, 0], [0, 9, 0, 1, 0], [0, 0, 8, 2, 0], [0, 1, 0, 9, 0], [0, 0, 0, 0, 0]]
     monkeypatch.setattr(L, "measure", lambda g, y, training=None, validation=None, fallback=():
                         (seen.append((training, validation)), {**json.loads(json.dumps(RAW)), "validation": matrix})[1])
-    d = lulc.start(aid, 2021)
+    d = lulc.start(aid, 2022)
     assert seen == [("FC(root/t_2021)", "FC(root/v_2021)")]
     assert d["training"]["mode"] == "benchmark" and d["accuracy"]["overall_accuracy"] == 0.9
     assert d["benchmark_assets"] == ["root/t_2021", "root/v_2021"]
-    lulc.start(aid, 2021)                                   # a stored benchmark result is not recomputed
+    lulc.start(aid, 2022)                                   # a stored benchmark result is not recomputed
     assert len(seen) == 1

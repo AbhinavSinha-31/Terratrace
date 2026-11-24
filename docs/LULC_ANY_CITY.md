@@ -5,7 +5,7 @@ request, with every parameter in `backend/config.toml [lulc]`.
 
 ## What it produces
 
-For an area and a year (complete calendar years from 2014):
+For an area and each of the years **2014, 2016, 2018, 2020, 2022 and 2025** (Landsat 8 only, so every year is made the same way):
 
 | Output | How |
 |---|---|
@@ -23,7 +23,8 @@ Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 
 
 1. **Area.** The searched place's OpenStreetMap outline (Nominatim `polygon_geojson`, simplified to ~100 m), or a drawn
    polygon. Limit 1–3,000 km² per run (`max_aoi_km2`); a larger area is refused with a message naming its size.
-2. **Features.** All Landsat 8 and 9 Collection 2 Level-2 Tier 1 scenes of the year (scene cloud cover < 70 %),
+2. **Features.** All Landsat 8 Collection 2 Level-2 Tier 1 scenes of the year (scene cloud cover < 70 %; Landsat 9 is
+   left out on purpose — it exists only from late 2021 and would give later years more observations than earlier ones),
    QA_PIXEL dilated-cloud / cirrus / cloud / shadow / snow and QA_RADSAT masked, USGS scale factors applied. Per pixel:
    the 25th, 50th and 75th percentiles of SR_B2–SR_B7, NDVI, NDBI and MNDWI (27 features). A year with fewer than 5
    scenes over the area is not mapped.
@@ -32,7 +33,8 @@ Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 
    only where JRC Global Surface Water occurrence exceeds 50 % (drops seasonal ponds and wet fields). A stratified,
    class-balanced sample of up to 300 points per class (seed 42). A class whose consensus labels cannot supply 200
    samples is trained on WorldCover-only labels instead, and the result says so.
-4. **Other years: label transfer.** The 2021 labels are kept only at low-change pixels: the change-vector magnitude of
+4. **Every map year: label transfer.** None of the map years is 2021, so for each year the 2021 labels are kept only at
+   low-change pixels: the change-vector magnitude of
    the median reflectance bands between the year and 2021 must be at most 0.08 and at most the area's own 60th
    percentile. A new forest is trained on that year's composite.
 5. **Classifier.** `ee.Classifier.smileRandomForest(200, seed 42)`, trained per area and year.
@@ -73,6 +75,7 @@ reason and not stored. Starting a map is rate-limited with the quick scan's grou
 | `GET /api/lulc-config` | Classes, colours, year range, area limits, agreement wording |
 | `GET /api/lulc/{aid}?year=Y` | Stored map, PROCESSING with progress, a recent failure, or NOT_RUN (never computes) |
 | `POST /api/lulc/{aid}?year=Y` | Start (or join) the job |
+| `GET /api/lulc/{aid}/series` | Class areas, Landsat scene count and agreement of every year's stored map (read-only) |
 | `GET`/`POST /api/lulc/{aid}/change?from=A&to=B` | Change table between two stored years |
 | `GET /api/tiles/{aid}/lulc/{lulc\|confidence}/{year}/{z}/{x}/{y}` | Tiles of a stored map |
 | `GET /api/tiles/{aid}/lulcchange/{from}/{to}/{z}/{x}/{y}` | Change tiles between two stored maps |

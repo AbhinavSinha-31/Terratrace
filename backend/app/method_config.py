@@ -61,7 +61,7 @@ NOT_IN_VERSION = ("max_aoi_km2", "min_aoi_km2", "tile_scale", "benchmark")
 def lulc_version() -> str:
     """Method version of the land-cover maps: changes whenever a [lulc] parameter that affects a result changes."""
     blob = json.dumps({k: v for k, v in lulc().items() if k not in NOT_IN_VERSION}, sort_keys=True, default=str)
-    return "lulc-1-" + hashlib.sha256(blob.encode()).hexdigest()[:8]
+    return "lulc-2-" + hashlib.sha256(blob.encode()).hexdigest()[:8]   # 2: Landsat 8 only, fixed year list
 
 
 def section(name: str) -> dict[str, Any]:

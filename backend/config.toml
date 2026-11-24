@@ -14,13 +14,18 @@ min_aoi_km2 = 1
 scale_m = 30                    # analysis grid (Landsat): the map, its tiles and the training sample
 stats_scale_m = 90              # area statistics, agreement and change tables: area-weighted sums on a 90 m grid (faster)
 tile_scale = 16                 # Earth Engine tileScale for reductions (memory headroom, not a result parameter)
-# Years: complete calendar years from first_year (first full year of Landsat 8) to the last complete year.
+# Years offered (one map each). Landsat 8 ONLY for every year (see [lulc.landsat]) so the series is consistent.
+# first_year = 2014 is Landsat 8's first full year. Every year other than reference_year uses label transfer.
+years = [2014, 2016, 2018, 2020, 2022, 2025]
 first_year = 2014
 # Reference labels come from this year: ESA WorldCover v200 exists only for 2021, Dynamic World is taken for the same year.
 reference_year = 2021
 
 [lulc.landsat]
-collections = ["LANDSAT/LC08/C02/T1_L2", "LANDSAT/LC09/C02/T1_L2"]   # Landsat 8 (2013–) and 9 (late 2021–)
+# Landsat 8 ONLY, for every year: adding Landsat 9 from late 2021 would give later years more clear observations than
+# earlier ones (e.g. 2025: 29 April–June scenes with L8 + L9 vs 17 in 2015), so a change between years could come from
+# the sensor mix rather than the land.
+collections = ["LANDSAT/LC08/C02/T1_L2"]
 max_cloud_cover = 70            # scene-level CLOUD_COVER (%); clouds inside kept scenes are masked per pixel
 # QA_PIXEL bits masked: 1 dilated cloud, 2 cirrus, 3 cloud, 4 cloud shadow, 5 snow. Saturated pixels (QA_RADSAT) too.
 qa_mask_bits = [1, 2, 3, 4, 5]

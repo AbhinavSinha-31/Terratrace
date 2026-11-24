@@ -68,14 +68,21 @@ def first_year() -> int:
     return int(MC.lulc()["first_year"])
 
 
+def years() -> list[int]:
+    """The years offered: config.toml [lulc] years (complete calendar years only), else every complete year from first_year."""
+    done = date.today().year - 1
+    listed = MC.lulc().get("years")
+    return sorted(int(y) for y in listed if int(y) <= done) if listed else list(range(first_year(), done + 1))
+
+
 def last_year() -> int:
-    return date.today().year - 1          # complete calendar years only
+    return years()[-1]
 
 
 def validate_year(year: int | None) -> int:
     y = last_year() if year is None else int(year)
-    if not first_year() <= y <= last_year():
-        raise LulcError("invalid_year", f"Land-cover maps cover complete years from {first_year()} to {last_year()}.")
+    if y not in years():
+        raise LulcError("invalid_year", f"Land-cover maps are made for {', '.join(map(str, years()))}.")
     return y
 
 
@@ -89,7 +96,8 @@ def classes() -> list[dict[str, Any]]:
 
 def public_config() -> dict[str, Any]:
     c = MC.lulc()
-    return {"classes": classes(), "first_year": first_year(), "last_year": last_year(), "reference_year": int(c["reference_year"]),
+    return {"classes": classes(), "years": years(), "first_year": years()[0], "last_year": last_year(),
+            "reference_year": int(c["reference_year"]), "sensors": [s.split("/")[1] for s in c["landsat"]["collections"]],
             "max_aoi_km2": float(c["max_aoi_km2"]), "min_aoi_km2": float(c["min_aoi_km2"]), "scale_m": int(c["scale_m"]),
             "confidence": {"low": float(c["confidence"]["low"]), "palette": list(c["confidence"]["palette"])},
             "agreement_label": AGREEMENT_LABEL, "disclaimer": DISCLAIMER, "method_version": version()}
@@ -537,6 +545,24 @@ def change_start(aid: str, from_year: int, to_year: int) -> dict[str, Any]:
 def fallback_for(aid: str, year: int) -> tuple[int, ...]:
     """The fallback classes a stored map was trained with (tiles and change tables rebuild the same forest)."""
     return tuple((stored(aid, year) or {}).get("fallback_codes") or ())
+
+
+def series(aid: str) -> dict[str, Any]:
+    """Every offered year of an area: its stored map's class areas, scene count and agreement, or its state (NOT_RUN /
+    PROCESSING / UNAVAILABLE). Read-only — never computes."""
+    analysis.aoi_doc(aid)
+    out = []
+    for y in years():
+        d = stored(aid, y)
+        if d and d.get("status") == "READY":
+            out.append({"year": y, "status": "READY", "classes": [{"key": c["key"], "area_km2": c["area_km2"], "share": c["share"]} for c in d["classes"]],
+                        "landsat_scenes": d["inputs"]["landsat_scenes"], "agreement": (d.get("agreement") or {}).get("overall"),
+                        "training_mode": d["training"]["mode"]})
+        else:
+            st = status(aid, y)
+            out.append({"year": y, "status": st["status"], "landsat_scenes": (st.get("inputs") or {}).get("landsat_scenes"),
+                        "reason": st.get("reason")})
+    return {"aoi_id": aid, "method_version": version(), "classes": classes(), "years": out}
 
 
 def training_loader(aid: str, year: int) -> Callable[[], Any] | None:
