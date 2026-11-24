@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { CloudOff, CloudSun, Satellite, SatelliteDish } from 'lucide-react';
-import { useCurrentAnalysis, useCurrentBundle } from '../../data/queries';
+import { useCurrentAnalysis, useCurrentBundle, useLulc, useLulcConfig } from '../../data/queries';
+import { useAreaLimits } from '../lulc/limits';
 import { useAnalysisWindow, useUi } from '../../state/store';
 import { useAnalysisState, useImageryState } from '../../data/viewState';
 import { evidenceDistribution, fmtHa, fmtKm2 } from '../../lib/format';
@@ -95,17 +96,30 @@ function NoMetrics({ status }: { status: string }) {
   // Two separate indicators: the ANALYSIS of the selected window, and the IMAGERY being viewed. Neither implies the other.
   const analysis = useAnalysisState();
   const imagery = useImageryState();
+  // A stored land-cover map of this area: the bar names it instead of calling the whole area "unavailable".
+  const aoi = useUi((s) => s.investigation.study?.id ?? null);
+  const lv = useUi((s) => s.lulc);
+  const lulcLast = useLulcConfig().data?.last_year ?? null;
+  const lulcYear = (lv.aoi === aoi ? lv.year : null) ?? lulcLast;
+  const lulc = useLulc(aoi, lulcYear).data;
+  const limits = useAreaLimits();
+  const landReady = lulc?.status === 'READY';
+  const forestLabel = limits.forestTooLarge ? 'Too large for forest change'
+    : status === 'INVALID_ANALYSIS' ? 'Scientific validation failed' : status === 'ERROR' ? 'Analysis could not be completed'
+      : status === 'UNAVAILABLE' ? (landReady ? 'Forest change unavailable' : 'Analysis unavailable') : 'No measurements available';
   return (
     <div className="flex h-full items-center gap-5 px-5" data-testid="no-metrics" data-analysis-state={analysis.state} data-imagery-state={imagery.state}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <SatelliteDish size={16} className="shrink-0 text-warn" />
         <div className="min-w-0">
           <div className="t-label text-warn" data-testid="analysis-state-label">
-            {status === 'INVALID_ANALYSIS' ? 'Scientific validation failed' : status === 'ERROR' ? 'Analysis could not be completed' : status === 'UNAVAILABLE' ? 'Analysis unavailable' : 'No measurements available'}
-            <span className="ml-2 !normal-case !tracking-normal text-ink-3">· analysis window {analysis.window.start} → {analysis.window.end}</span>
+            {forestLabel}
+            {!limits.forestTooLarge && <span className="ml-2 !normal-case !tracking-normal text-ink-3">· analysis window {analysis.window.start} → {analysis.window.end}</span>}
           </div>
           {/* The reason is stated once, in the analysis panel; this bar only names the state. */}
-          <div className="mt-1 truncate text-[11.5px] text-ink-3">No forest-change figures for this window.</div>
+          <div className="mt-1 truncate text-[11.5px] text-ink-3" data-testid="no-metrics-detail">
+            {landReady ? `Land cover ${lulc.year} is ready — open the "Land, heat & carbon" tab.` : 'No forest-change figures for this window.'}
+          </div>
         </div>
       </div>
       <Divider />

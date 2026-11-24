@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Hourglass, Layers, LayoutDashboard, Leaf, ListTree, MessageSquarePlus, MessagesSquare, ScanSearch } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Hourglass, Layers, LayoutDashboard, Leaf, ListTree, Maximize2, MessageSquarePlus, MessagesSquare, ScanSearch } from 'lucide-react';
 import { useCurrentAnalysis, useSelectedAoi, useSelectedEvent, useStudyAreas } from '../../data/queries';
 import { DEFAULT_YEARS } from '../../lib/time';
 import { fmtKm2 } from '../../lib/format';
@@ -19,86 +19,101 @@ import { AreaContextPanel } from './AreaContext';
 import { AreaChat } from '../chat/AreaChat';
 import { QuickScanPanel } from '../quickscan/QuickScanPanel';
 import { LulcPanel } from '../lulc/LulcPanel';
+import { useAreaLimits } from '../lulc/limits';
 import { SaveScanButton } from '../account/SaveScanButton';
 import { startDiscussion } from '../community/compose';
 import type { AnalysisResult } from '../../data/contracts';
 
-function DrawerBody() {
+type DrawerTab = 'overview' | 'events' | 'land' | 'ask';
+
+/**
+ * The intelligence drawer: always tabbed. "Forest change" (Overview / Events) holds the forest-change analysis or its
+ * status; "Land, heat & carbon" holds the land-cover map and the quick scan and is shown whenever the area is within
+ * the LAND-COVER limit — the forest-change limit (1,500 km²) never hides it. An area too large for forest change opens
+ * on the Land tab.
+ */
+export function DrawerBody() {
   const tab = useUi((s) => s.tab);
   const setTab = useUi((s) => s.setTab);
   const selected = useSelectedEvent();
   const aoi = useSelectedAoi();
   const q = useCurrentAnalysis();
+  const limits = useAreaLimits();
+  const hasBundle = !!q.data?.bundle;
   const count = q.data?.bundle?.events.features.length;
-  // Years changed / study just opened: no result exists; nothing runs until the user asks.
-  if (q.status === 'idle') return <ReadyToAnalyze name={aoi?.name} />;
-  // The request produced no result (e.g. backend unavailable): truthful error, no synthetic result.
-  if (q.status === 'error' && q.error) {
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="shrink-0 border-b border-line px-5 pb-3 pt-4">
-          <div className="t-label text-ink-3">No analysis result</div>
-          <div className="mt-1 truncate text-[15px] font-semibold text-ink">{aoi?.name ?? 'Selected area'}</div>
-        </div>
-        <div className="scroll-thin min-h-0 flex-1 space-y-6 overflow-y-auto p-5"><AnalysisErrorPanel error={q.error} onRetry={() => q.refetch()} /><AreaContextPanel /><LulcPanel /><QuickScanPanel /><AreaChat inline /></div>
-      </div>
-    );
-  }
-  // No READY analysis → no tabs, no metrics: an explicit status panel instead.
-  if (q.data && !q.data.bundle) {
-    const { title } = statusCopy(q.data);
-    return (
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="shrink-0 border-b border-line px-5 pb-3 pt-4">
-          <div className="t-label text-ink-3">{title}</div>
-          <div className="mt-1 truncate text-[15px] font-semibold text-ink">{aoi?.name ?? q.data.aoi.name}</div>
-        </div>
-        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-5">
-          <AnalysisUnavailable result={q.data} onRetry={() => q.refetch()} />
-          <div className="mt-6"><AreaContextPanel /></div>
-          <div className="mt-6"><LulcPanel /></div>
-          <div className="mt-6"><QuickScanPanel /></div>
-          <div className="mt-6"><AreaChat inline /></div>
-        </div>
-      </div>
-    );
-  }
+  // Forest change impossible for this area's size, land cover possible: start on the Land tab (once per area).
+  useEffect(() => {
+    if (limits.forestTooLarge && limits.landCover && (tab === 'overview' || tab === 'events')) setTab('land');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aoi?.id, limits.forestTooLarge, limits.landCover]);
+  const tabs = ([
+    ['overview', hasBundle ? 'Overview' : 'Forest change', LayoutDashboard],
+    ...(hasBundle ? [['events', 'Events', ListTree]] : []),
+    ...(limits.landCover ? [['land', 'Land, heat & carbon', Leaf]] : []),
+    ['ask', 'Ask', MessagesSquare],
+  ] as [DrawerTab, string, typeof Leaf][]);
+  const shown: DrawerTab = tabs.some(([k]) => k === tab) ? (tab as DrawerTab) : 'overview';
+  const title = hasBundle ? 'Intelligence' : q.data ? statusCopy(q.data).title : q.status === 'idle' ? 'Ready to analyze' : 'Intelligence';
   return (
     <div className="flex h-full min-h-0 flex-col">
       {!selected && (
         <div className="shrink-0 border-b border-line px-5 pb-0 pt-4">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <div className="t-label text-ink-3">Intelligence</div>
-              <div className="mt-1 truncate text-[15px] font-semibold text-ink">{aoi?.name ?? '—'}</div>
+              <div className="t-label text-ink-3">{limits.forestTooLarge && !hasBundle ? 'Land cover' : title}</div>
+              <div className="mt-1 truncate text-[15px] font-semibold text-ink">{aoi?.name ?? q.data?.aoi.name ?? 'Selected area'}</div>
             </div>
-            {q.data && <div className="flex shrink-0 gap-1.5"><ScanActions result={q.data} /></div>}
+            {q.data && hasBundle && <div className="flex shrink-0 gap-1.5"><ScanActions result={q.data} /></div>}
           </div>
-          <div className="no-scrollbar -mx-1 mt-3 flex gap-1 overflow-x-auto px-1" role="tablist">
-            {([['overview', 'Overview', LayoutDashboard], ['events', 'Events', ListTree], ['land', 'Land, heat & carbon', Leaf], ['ask', 'Ask', MessagesSquare]] as const).map(([k, label, Icon]) => (
-              <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                className={`tt-press relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-[12.5px] font-medium ${tab === k ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
+          <div className="no-scrollbar -mx-1 mt-3 flex gap-1 overflow-x-auto px-1" role="tablist" data-testid="drawer-tabs">
+            {tabs.map(([k, label, Icon]) => (
+              <button key={k} role="tab" aria-selected={shown === k} onClick={() => setTab(k)} data-tab={k}
+                className={`tt-press relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-[12.5px] font-medium ${shown === k ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
                 <Icon size={13} />{label}
                 {k === 'events' && count !== undefined && <span className="t-data rounded-xs bg-white/10 px-1.5 text-[10px] text-ink-2">{count}</span>}
-                {tab === k && <motion.span layoutId="drawer-tab" className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />}
+                {shown === k && <motion.span layoutId="drawer-tab" className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />}
               </button>
             ))}
           </div>
         </div>
       )}
-      {!selected && tab === 'ask' ? (
+      {!selected && shown === 'ask' ? (
         <div className="min-h-0 flex-1 p-5"><AreaChat /></div>
       ) : (
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-5" id="tt-drawer-scroll">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={selected ? `ev-${selected.id}` : tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
-              {selected ? <EventInspector event={selected} /> : tab === 'overview' ? <><Overview /><div className="mt-6"><AreaContextPanel /></div></> : tab === 'land' ? <div className="space-y-6"><LulcPanel /><QuickScanPanel /></div> : <EventList />}
+            <motion.div key={selected ? `ev-${selected.id}` : shown} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }}>
+              {selected ? <EventInspector event={selected} />
+                : shown === 'land' ? <div className="space-y-6"><LulcPanel /><QuickScanPanel /></div>
+                : !hasBundle ? <ForestStatus landCover={limits.landCover} tooLarge={limits.forestTooLarge} area={limits.area} forestMax={limits.forestMax} onLand={() => setTab('land')} />
+                : shown === 'overview' ? <><Overview /><div className="mt-6"><AreaContextPanel /></div></> : <EventList />}
             </motion.div>
           </AnimatePresence>
         </div>
       )}
     </div>
   );
+}
+
+/** The forest-change tab without a READY result: too large, not run yet, failed, or unavailable — and the reference context. */
+function ForestStatus({ landCover, tooLarge, area, forestMax, onLand }: { landCover: boolean; tooLarge: boolean; area: number | null; forestMax: number; onLand(): void }) {
+  const q = useCurrentAnalysis();
+  let body;
+  if (tooLarge) {
+    body = (
+      <section className="space-y-2.5" data-testid="forest-too-large">
+        <div className="t-label flex items-center gap-2 text-warn"><Maximize2 size={14} /> Too large for forest change</div>
+        <p className="text-[12.5px] leading-relaxed text-ink-2">
+          This area is {area !== null ? `${fmtKm2(area)} km²` : 'larger than the limit'}; forest-change analysis is limited to {forestMax.toLocaleString()} km².
+          {landCover ? ' Land cover works for this area.' : ''}
+        </p>
+        {landCover && <Button size="sm" variant="brand" icon={<Leaf size={13} />} onClick={onLand}>Open land cover</Button>}
+      </section>
+    );
+  } else if (q.status === 'idle') body = <ReadyToAnalyze />;
+  else if (q.status === 'error' && q.error) body = <AnalysisErrorPanel error={q.error} onRetry={() => q.refetch()} />;
+  else if (q.data) body = <AnalysisUnavailable result={q.data} onRetry={() => q.refetch()} />;
+  return <div className="space-y-6">{body}<AreaContextPanel /></div>;
 }
 
 /** Shown under Analysis / Time Machine when no area is open yet. */
@@ -130,24 +145,15 @@ function NoAreaState() {
 }
 
 /** Idle investigation: explicit request required (no result is shown for other years). */
-function ReadyToAnalyze({ name }: { name?: string }) {
+function ReadyToAnalyze() {
   const b = useUi((s) => s.investigation.baselineYear);
   const c = useUi((s) => s.investigation.comparisonYear);
   return (
-    <div className="flex h-full min-h-0 flex-col" data-testid="ready-to-analyze">
-      <div className="shrink-0 border-b border-line px-5 pb-3 pt-4">
-        <div className="t-label text-ink-3">Ready to analyze</div>
-        <div className="mt-1 truncate text-[15px] font-semibold text-ink">{name ?? 'Selected area'}</div>
-      </div>
-      <div className="scroll-thin min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
-        <p className="text-[12.5px] leading-relaxed text-ink-2">
-          Baseline <b className="t-data text-ink">{b}</b> → comparison <b className="t-data text-ink">{c}</b>. No analysis has been run for these years yet.
-        </p>
-        <Button variant="brand" onClick={() => useUi.getState().requestAnalysis()}>Run analysis {b} → {c}</Button>
-        <div className="pt-2"><AreaContextPanel /></div>
-        <div className="pt-2"><LulcPanel /></div>
-        <div className="pt-2"><QuickScanPanel /></div>
-      </div>
+    <div className="space-y-4" data-testid="ready-to-analyze">
+      <p className="text-[12.5px] leading-relaxed text-ink-2">
+        Baseline <b className="t-data text-ink">{b}</b> → comparison <b className="t-data text-ink">{c}</b>. No analysis has been run for these years yet.
+      </p>
+      <Button variant="brand" onClick={() => useUi.getState().requestAnalysis()}>Run analysis {b} → {c}</Button>
     </div>
   );
 }
