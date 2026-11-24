@@ -304,3 +304,38 @@ def test_search_results_carry_the_place_outline_only_for_polygons():
     assert search._boundary({"type": "Point", "coordinates": [77.3, 28.5]}) is None
     big = {"type": "Polygon", "coordinates": [[[0, 0]] * (search.MAX_BOUNDARY_VERTICES + 1)]}
     assert search._boundary(big) is None
+
+
+# ----------------------------------------------------------------------------- benchmark mode
+REAL_BENCHMARK_ASSETS = lulc.benchmark_assets
+
+
+def test_benchmark_asset_ids_use_the_configured_area_name(monkeypatch):
+    asked = []
+    monkeypatch.setattr(L, "asset_exists", lambda a: asked.append(a) or True)
+    tr, va = REAL_BENCHMARK_ASSETS("aoi-c465325affc4", 2025)
+    root = MC.lulc()["benchmark"]["asset_root"]
+    assert (tr, va) == (f"{root}/noida_ghaziabad_training_2025", f"{root}/noida_ghaziabad_validation_2025") == tuple(asked)
+    monkeypatch.setattr(L, "asset_exists", lambda a: a.endswith("training_2025"))     # validation missing → no benchmark
+    assert REAL_BENCHMARK_ASSETS("aoi-c465325affc4", 2025) is None
+
+
+def test_benchmark_assets_rerun_a_stored_map_and_report_true_accuracy(monkeypatch, ee, aid):
+    assert lulc.start(aid, 2021)["training"]["mode"] == "reference_agreement"
+    monkeypatch.setattr(lulc, "benchmark_assets", lambda a, y: ("root/t_2021", "root/v_2021"))
+
+    class FakeEE:
+        @staticmethod
+        def FeatureCollection(i):
+            return f"FC({i})"
+    monkeypatch.setattr(P, "_ee", lambda: FakeEE)
+    seen = []
+    matrix = [[10, 0, 0, 0, 0], [0, 9, 0, 1, 0], [0, 0, 8, 2, 0], [0, 1, 0, 9, 0], [0, 0, 0, 0, 0]]
+    monkeypatch.setattr(L, "measure", lambda g, y, training=None, validation=None, fallback=():
+                        (seen.append((training, validation)), {**json.loads(json.dumps(RAW)), "validation": matrix})[1])
+    d = lulc.start(aid, 2021)
+    assert seen == [("FC(root/t_2021)", "FC(root/v_2021)")]
+    assert d["training"]["mode"] == "benchmark" and d["accuracy"]["overall_accuracy"] == 0.9
+    assert d["benchmark_assets"] == ["root/t_2021", "root/v_2021"]
+    lulc.start(aid, 2021)                                   # a stored benchmark result is not recomputed
+    assert len(seen) == 1

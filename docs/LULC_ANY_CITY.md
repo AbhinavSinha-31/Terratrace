@@ -47,9 +47,16 @@ Classes (raster value = code): 0 Water, 1 Built-up, 2 Tree cover, 3 Cropland, 4 
 
 ## Real-city check (2025 maps)
 
-Agreement is reported as it is; it is not a pass / fail test. On 2026-11-24 (frequency labels, JRC water rule pending at
-the time of the first table) the 2025 maps agreed with WorldCover on 74.5 % of Noida–Ghaziabad, 68.7 % of Gurugram and
-66.7 % of Nairobi, each run in under a minute.
+Agreement is reported as it is; it is not a pass / fail test. Run on 2026-11-24 (method `lulc-1-ce685005`), one at a time:
+
+| City | Area | Agreement with WorldCover | Run time | Opening the stored map |
+|---|---|---|---|---|
+| Noida–Ghaziabad | 2,335 km² | 74.8 % | 60 s | 31 ms |
+| Gurugram | 384 km² | 69.1 % (water: WorldCover-only labels) | 29 s | 23 ms |
+| Nairobi | 700 km² | 66.6 % | 18 s | 8 ms |
+
+Per class, agreement is lowest for tree cover and open land (small, scattered patches) and, in Nairobi, for cropland:
+much of what this map calls cropland there, WorldCover calls grass or shrub.
 
 ## Jobs, progress and cache
 

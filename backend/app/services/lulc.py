@@ -102,7 +102,7 @@ BENCH_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 def benchmark_assets(aid: str, year: int) -> tuple[str, str] | None:
     """(training, validation) asset ids for an area and year, when BOTH exist in Earth Engine; else None."""
     b = MC.lulc()["benchmark"]
-    area = (analysis.aoi_doc(aid).get("benchmark_id") or aid)
+    area = (b.get("areas") or {}).get(aid) or aid
     if not BENCH_ID.fullmatch(area):
         return None
     root = b["asset_root"].rstrip("/")
@@ -399,13 +399,14 @@ def start(aid: str, year: int | None = None) -> dict[str, Any]:
     aoi = analysis.aoi_doc(aid)
     y = validate_year(year)
     doc = stored(aid, y)
-    if doc is not None:
+    # A stored reference-label map is re-run once hand-labelled benchmark assets exist for the area and year.
+    if doc is not None and (doc.get("benchmark_assets") or not benchmark_assets(aid, y)):
         return present(aid, doc)
     target = analysis.analysis_target(aoi)
     refused = _refusal(aid, target)
     if refused is not None:
         return {**refused, "year": y}
-    key = _key(aid, y)
+    key = _key(aid, y, doc is not None)
     with _lock:
         fut = _running.get(key)
         if fut is None or fut.done():

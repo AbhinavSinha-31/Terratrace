@@ -129,3 +129,4 @@ validation_seed = 7
 [lulc.benchmark.areas]
 # TerraTrace area id → benchmark name used in the asset ids above. Areas not listed use their own id.
 # (Noida–Ghaziabad: the two GAUL 2025 districts of analysis/boundaries/noida_ghaziabad.geojson, registered as one area.)
+"aoi-c465325affc4" = "noida_ghaziabad"
