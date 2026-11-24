@@ -9,6 +9,7 @@ import { fmtHa } from '../../lib/format';
 import { SEVERITY_COLOR } from '../../lib/palette';
 import { Button, IconButton, Menu, Tooltip } from '../../design';
 import { compareBlockedReason, useAnalysisState, useImageryState } from '../../data/viewState';
+import { useAreaLimits } from '../lulc/limits';
 
 const LEVEL: Record<ChangeLevel, { fill: string; line: string; label: string }> = {
   low: { fill: 'rgba(76,183,130,0.10)', line: 'rgba(76,183,130,0.55)', label: 'Low change' },
@@ -39,6 +40,7 @@ export function TimeMachine({ compact = false }: { compact?: boolean }) {
   // Periods, events and year statistics exist only for a READY live analysis.
   const analysis = useCurrentBundle();
   const result = useCurrentAnalysis().data;
+  const limits = useAreaLimits();
   const years = useUi((s) => s.years);
   const year = useUi((s) => s.investigation.imageryYear);
   const win = useAnalysisWindow();
@@ -164,11 +166,14 @@ export function TimeMachine({ compact = false }: { compact?: boolean }) {
           <span className="t-data text-ink-2" data-source={imagery.source ?? ''}>{imagery.label}</span>
           {imagery.state === 'AVAILABLE' && <span className="text-ink-4"> · imagery only</span>}
         </div>
-        {idle && (
+        {idle && !limits.forestTooLarge && (
           <div className="flex items-center gap-2" data-testid="pending-window">
             <Button size="sm" variant="brand" className="!h-7" onClick={() => ui().requestAnalysis()}>Run analysis {win.start} → {win.end}</Button>
             <span className="text-[10.5px] text-ink-4">not yet analysed</span>
           </div>
+        )}
+        {idle && limits.forestTooLarge && (
+          <div className="text-[10.5px] text-ink-4" data-testid="pending-window-too-large">Too large for forest change (limit {limits.forestMax.toLocaleString()} km²)</div>
         )}
       </div>
 
