@@ -70,7 +70,7 @@ export function DrawerBody() {
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <div className="t-label text-ink-3">{limits.forestTooLarge && !hasBundle ? 'Land cover' : title}</div>
-              <div className="mt-1 truncate text-[15px] font-semibold text-ink">{aoi?.name ?? q.data?.aoi.name ?? 'Selected area'}</div>
+              <div className="mt-1 truncate text-[15px] font-semibold text-ink" data-testid="drawer-area-name">{aoi?.name ?? q.data?.aoi.name ?? 'Selected area'}</div>
             </div>
             {q.data && hasBundle && <div className="flex shrink-0 gap-1.5"><ScanActions result={q.data} /></div>}
           </div>
