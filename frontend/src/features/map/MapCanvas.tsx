@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { ChangeEvent, ChangeType, Severity, StudyArea } from '../../data/contracts';
-import { useAreaContext, useBasemaps, useCandidateAoi, useCurrentBundle, useImageryDecision, useLulc, useLulcChange, useReadyResults, useSelectedAoi, useStudyAreas } from '../../data/queries';
+import { useAreaContext, useBasemaps, useCandidateAoi, useCurrentBundle, useImageryDecision, useReadyResults, useSelectedAoi, useStudyAreas } from '../../data/queries';
 import { selectCandidate, useUi } from '../../state/store';
 import { EXPLORE_REGIONS } from '../../lib/regions';
 import { squareAround } from '../../lib/geo';
 import { TerraMap, type GlobalHotspot } from './TerraMap';
 import { AoiDrawer } from './AoiDrawer';
 import { useMapRegistry } from './registry';
+import { openStudyAreaById } from '../explore/openFeatured';
+import { useLulcMapLayer } from '../lulc/urban';
 
 const NO_AREAS: StudyArea[] = [];
 const NO_EVENTS: ChangeEvent[] = [];
@@ -45,14 +47,10 @@ export function MapCanvas({ role, year, onReady, style }: Props) {
   // session must not stay on the map with no toggle left to switch it off.)
   const quickLayers = null;
   const quickOn = null;
-  // Any-city land-cover layer of the open area (only once its map — or change table — is READY).
-  const lv = useUi((s) => s.lulc);
-  const lulcOwn = lv.aoi === aoiId ? lv : null;
-  const lulcMap = useLulc(lulcOwn ? aoiId : null, lulcOwn?.year ?? null).data;
-  const lulcChange = useLulcChange(lulcOwn?.layer === 'change' ? aoiId : null, lulcOwn?.from ?? null, lulcOwn?.to ?? null).data;
-  const lulcTiles = lulcOwn?.layer === 'change'
-    ? lulcChange?.layers?.find((l) => l.id === 'change')?.tiles
-    : lulcOwn?.layer ? lulcMap?.layers?.find((l) => l.id === lulcOwn.layer)?.tiles : undefined;
+  // Any-city land-cover layer of the open area (only once its map — or change table — is READY); the Layers panel shows
+  // its switch and legend from the same hook.
+  const { view: lulcOwn, layer: lulcShown } = useLulcMapLayer(aoiId);
+  const lulcTiles = lulcShown?.tiles;
   const lulcLayer = useMemo(() => (lulcTiles && lulcOwn ? { tiles: lulcTiles, opacity: lulcOwn.opacity } : null),
     [lulcTiles, lulcOwn]);
   const sevFilter = useUi((s) => s.severityFilter);
@@ -92,7 +90,7 @@ export function MapCanvas({ role, year, onReady, style }: Props) {
     const map = new TerraMap(el.current!, stateRef.current, {
       onEventClick: (id) => ui().selectEvent(id),
       onEventHover: (id) => ui().hoverEvent(id),
-      onAoiClick: (id) => ui().openAnalysis(id),
+      onAoiClick: (id) => openStudyAreaById(id),   // a featured urban area opens on its Land tab, like its card
       onAoiHover: (id) => ui().hoverAoi(id),
       onRegionClick: (r) => {
         ui().setPhase('explore');

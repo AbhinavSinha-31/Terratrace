@@ -18,7 +18,8 @@ import { chromium } from 'playwright-core';
 
 const BASE = process.env.TT_URL ?? 'http://localhost:5173/';
 const channel = process.env.TT_BROWSER ?? 'msedge';
-// Forest-analysis featured sites (gurugram-urban is a land / heat case study: its result is quick scans, not a forest run).
+// Forest-analysis featured sites (gurugram-urban, delhi-urban, noida-urban and ghaziabad-urban are urban areas: their
+// results are land-cover maps and quick scans, not a forest run).
 const FEATURED = ['rondonia-frontier', 'hasdeo-arand', 'similipal', 'silent-valley'];
 // Phrases that only appear alongside measured results.
 const NON_READY = ['UNAVAILABLE', 'INVALID_ANALYSIS', 'ERROR'];
@@ -115,8 +116,8 @@ async function run(label, { offline }) {
   page.on('request', (r) => { const u = r.url(); if (/^https?:/.test(u) && /\/tiles?\/|wmts|MapServer/.test(u)) tileRequests.push(u); });
   await page.goto(`${BASE}#/`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__tt?.loaded && document.querySelectorAll('.tt-marker--featured').length >= 4, null, { timeout: 45000 });
-  await page.waitForSelector('button.tt-card[aria-label^="Open featured investigation"]', { timeout: 20000 });
-  await page.waitForFunction(() => !/…/.test(document.querySelector('button.tt-card')?.innerText ?? '…'), null, { timeout: 20000 });
+  await page.waitForSelector('.tt-card button[aria-label^="Open featured investigation"]', { timeout: 20000 });
+  await page.waitForFunction(() => !/…/.test(document.querySelector('.tt-card')?.innerText ?? '…'), null, { timeout: 20000 });
 
   // ---- backend state
   const health = offline ? null : await page.evaluate(async () => (await fetch('/api/health')).json());
@@ -139,8 +140,9 @@ async function run(label, { offline }) {
   const notes = await page.locator('body').innerText();
   await page.keyboard.press('Escape');
   check(!DEV_TEXT.test(pop + notes), `${label}: status popover + notices contain no developer text`, ((pop + notes).match(DEV_TEXT) ?? [''])[0]);
-  const cards = await page.locator('button.tt-card[aria-label^="Open featured investigation"]').allInnerTexts();
-  check(cards.length === 5, `${label}: five featured investigations (four forest sites + the Gurugram land / heat case study)`);
+  const cards = await page.locator('.tt-card button[aria-label^="Open featured investigation"]').allInnerTexts();
+  // Delhi and Ghaziabad are hidden (shared/published.json) while their analysis is under review.
+  check(cards.length === 6, `${label}: six featured investigations (four forest sites + the Gurugram and Noida urban areas)`);
   check(cards.every((c) => !METRIC_TEXT.test(c) && !/\bevents\b/.test(c)), `${label}: featured cards carry no metrics`);
   check(cards.every((c) => /km²/.test(c) && /published analysis|urban case study/i.test(c)), `${label}: cards show AOI area + analysis status`);
   const overview = await page.locator('[data-testid="overview-detected-change"]').innerText();
@@ -589,12 +591,12 @@ async function runChat() {
     const lctx = await browser.newContext({ viewport: { width: w, height: h } });
     const lp = await lctx.newPage();
     await lp.goto(`${BASE}#/`, { waitUntil: 'domcontentloaded' });
-    await lp.waitForFunction(() => window.__tt?.loaded && document.querySelectorAll('button.tt-card').length >= 4, null, { timeout: 45000 });
+    await lp.waitForFunction(() => window.__tt?.loaded && document.querySelectorAll('.tt-card').length >= 4, null, { timeout: 45000 });
     await lp.waitForTimeout(800);
     const geo = await lp.evaluate(() => {
       const r = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
       const btn = document.querySelector('[data-testid="chat-launcher"]');
-      return { btn: btn ? r(btn) : null, cards: [...document.querySelectorAll('button.tt-card')].map(r) };
+      return { btn: btn ? r(btn) : null, cards: [...document.querySelectorAll('.tt-card')].map(r) };
     });
     const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     const overlaps = geo.btn ? geo.cards.filter((c) => hit(geo.btn, c)).length : -1;

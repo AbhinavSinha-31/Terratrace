@@ -13,7 +13,9 @@ describe('parseHash', () => {
   });
 
   it('reads a case study link', () => {
-    expect(parseHash('#/case-study/noida-ghaziabad')).toMatchObject({ view: 'explore', caseStudy: 'noida-ghaziabad', aoiId: null });
+    expect(parseHash('#/case-study/noida')).toMatchObject({ view: 'explore', caseStudy: 'noida', aoiId: null });
+    // The retired combined study's links open the Noida page (no dead link).
+    expect(parseHash('#/case-study/noida-ghaziabad')).toMatchObject({ view: 'explore', caseStudy: 'noida', aoiId: null });
   });
 
   it('ignores years that are not four digits', () => {
@@ -41,6 +43,6 @@ describe('toHash', () => {
   });
 
   it('a case study wins over everything else', () => {
-    expect(toHash({ view: 'analysis', phase: 'explore', investigation: inv('x'), caseStudy: 'noida-ghaziabad' })).toBe('#/case-study/noida-ghaziabad');
+    expect(toHash({ view: 'analysis', phase: 'explore', investigation: inv('x'), caseStudy: 'ghaziabad' })).toBe('#/case-study/ghaziabad');
   });
 });

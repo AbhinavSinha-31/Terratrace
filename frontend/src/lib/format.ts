@@ -54,3 +54,7 @@ export function evidenceDistribution(events: ChangeEvent[]): Record<ConfidenceCl
   for (const e of events) d[e.properties.confidence.class]++;
   return d;
 }
+
+/** Landsat collection codes as people read them: ['LC08'] → 'Landsat 8', ['LC08', 'LC09'] → 'Landsat 8 + Landsat 9'. */
+export const sensorNames = (codes: string[]) =>
+  codes.map((s) => (s === 'LC08' ? 'Landsat 8' : s === 'LC09' ? 'Landsat 9' : s)).join(' + ');

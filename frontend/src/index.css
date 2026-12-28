@@ -211,7 +211,7 @@
     box-shadow: 0 0 0 1px rgb(255 255 255 / 0.08), 0 20px 40px -24px rgb(0 0 0 / 0.9);
     transition: transform 260ms var(--ease-out-quint), box-shadow 260ms ease;
   }
-  .tt-card:hover, .tt-card.is-hover, .tt-card:focus-visible {
+  .tt-card:hover, .tt-card.is-hover, .tt-card:focus-visible, .tt-card:focus-within {
     transform: translateY(-4px);
     box-shadow: 0 0 0 1px rgb(69 208 196 / 0.55), 0 28px 50px -24px rgb(0 0 0 / 0.95), 0 0 30px -12px rgb(69 208 196 / 0.35);
   }

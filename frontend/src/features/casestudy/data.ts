@@ -1,8 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 
 /**
- * Static case studies: precomputed results shipped as files in /public (written by analysis/export_case_study.py).
- * They never call the backend, so they work offline and never count towards the live "Detected change" totals.
+ * Static case studies: precomputed results shipped as files in /public, so they work offline and never count towards
+ * the live "Detected change" totals. Two kinds:
+ *  - "land-cover-case-study": a featured city's own page, exported from that city's STORED any-city land-cover maps
+ *    (backend/scripts/export_city_case_studies.py; computed for that area alone, never a share of a larger region);
+ *  - "static-case-study": a research-pipeline study (analysis/export_case_study.py), with PDF and tiles.
  */
 export interface CaseStudyMeta {
   id: string;
@@ -11,10 +14,14 @@ export interface CaseStudyMeta {
   country: string;
   region: string;
   subtitle: string;
+  /** The featured investigation this page belongs to (its live map). */
+  areaId?: string;
 }
 
 export const CASE_STUDIES: CaseStudyMeta[] = [
-  { id: 'noida-ghaziabad', name: 'Noida–Ghaziabad (Delhi NCR)', country: 'India', region: 'Uttar Pradesh', subtitle: 'Urban growth & land-cover change' },
+  { id: 'delhi', name: 'Delhi (NCT)', country: 'India', region: 'Delhi', subtitle: 'Urban expansion & land-cover change', areaId: 'delhi-urban' },
+  { id: 'noida', name: 'Noida (Gautam Buddh Nagar)', country: 'India', region: 'Uttar Pradesh', subtitle: 'Urban expansion & land-cover change', areaId: 'noida-urban' },
+  { id: 'ghaziabad', name: 'Ghaziabad', country: 'India', region: 'Uttar Pradesh', subtitle: 'Urban expansion & land-cover change', areaId: 'ghaziabad-urban' },
 ];
 
 export const caseStudyMeta = (id: string) => CASE_STUDIES.find((c) => c.id === id) ?? null;
@@ -28,6 +35,7 @@ type Season = 'summer' | 'winter';
  *  temperature field and the page shows none. */
 export interface CaseStudyDoc {
   id: string;
+  kind?: 'static-case-study';
   generated_utc: string;
   pipeline_version: string;
   /** Card image URL, from the case study's data (config.toml [website]), like the live cards' backend metadata —
@@ -74,6 +82,45 @@ export interface CaseStudyDoc {
   cross_checks: string[];
 }
 
+/** Mirrors backend/scripts/export_city_case_studies.py. Every number comes from the city's own stored land-cover maps
+ *  (backend .cache/lulc, method `method_version`); the text is written per city and contains no figures. */
+export interface LandCoverCaseStudyDoc {
+  id: string;
+  kind: 'land-cover-case-study';
+  generated_utc: string;
+  method_version: string;
+  /** The featured investigation (live map) the figures were computed for. */
+  area_id: string;
+  thumbnail_url: string;
+  /** Marks text that has not been reviewed yet (e.g. a first draft). */
+  draft: boolean;
+  study: {
+    name: string; short_name: string; boundary: string; boundary_source: string;
+    /** Geodesic area of the boundary polygon (computed, as the backend's limit check does). */
+    area_km2: number; years: number[]; sensors: string; scale_m: number; stats_scale_m: number; reference_year: number;
+    classes: { key: string; name: string; color: string }[];
+  };
+  intro: string[];
+  headlines: { id: string; value: string; period: string; title: string; text: string }[];
+  series: {
+    year: number; landsat_scenes: number; agreement: number | null; agreement_reference: string | null; training_mode: string;
+    classified_km2: number; classes: { key: string; area_km2: number; share: number }[]; flags: string[];
+  }[];
+  change: {
+    from_year: number; to_year: number; compared_km2: number; changed_km2: number; changed_share: number;
+    classes: { key: string; name: string; from_km2: number; to_km2: number; net_km2: number; stable_km2: number }[];
+    top: { from: string; to: string; km2: number }[];
+  } | null;
+  caveats: { title: string; text: string }[];
+  limitations: { title: string; text: string }[];
+  notes: { title: string; text: string }[];
+}
+
+export type AnyCaseStudyDoc = CaseStudyDoc | LandCoverCaseStudyDoc;
+export const isLandCoverStudy = (d: AnyCaseStudyDoc): d is LandCoverCaseStudyDoc => d.kind === 'land-cover-case-study';
+/** Study area and years of either kind (cards). */
+export const studyFacts = (d: AnyCaseStudyDoc) => ({ area_km2: d.study.area_km2, years: d.study.years });
+
 /** The case study's JSON — a static file, cached for the session; no backend involved. */
 export function useCaseStudy(id: string | null) {
   return useQuery({
@@ -81,10 +128,10 @@ export function useCaseStudy(id: string | null) {
     enabled: !!id,
     staleTime: Infinity,
     retry: 1,
-    queryFn: async (): Promise<CaseStudyDoc> => {
+    queryFn: async (): Promise<AnyCaseStudyDoc> => {
       const res = await fetch(caseStudyAsset(id as string, 'case-study.json'));
       if (!res.ok || !(res.headers.get('content-type') ?? '').includes('json')) throw new Error('The case study could not be loaded.');
-      return (await res.json()) as CaseStudyDoc;
+      return (await res.json()) as AnyCaseStudyDoc;
     },
   });
 }

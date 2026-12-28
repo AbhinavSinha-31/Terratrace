@@ -3,6 +3,8 @@ import { useShallow } from 'zustand/react/shallow';
 import type { AnalysisHistory, AnalysisJobStage, AnalysisResult, AoiGeometry, ChangeType, QuickScanLayer, QuickScanSeason, Severity } from '../data/contracts';
 import { newRid } from '../data/client';
 import { DEFAULT_ANALYSIS_WINDOW, DEFAULT_YEARS } from '../lib/time';
+import { resolveCaseStudyId } from '../features/casestudy/redirects';
+import { isPublished } from '../lib/published';
 
 export type View = 'explore' | 'analysis' | 'timemachine';
 export type ExplorePhase = 'intro' | 'explore';
@@ -107,6 +109,10 @@ interface UiState {
   caseStudy: string | null;
   openCaseStudy(id: string): void;
   closeCaseStudy(): void;
+  /** The live map of a featured area hidden in shared/published.json was asked for (#/analysis/<id>, #/timemachine/<id>):
+   *  an "Analysis under review" page is shown over the overview instead, and no request for that area is made. */
+  underReview: { view: Exclude<View, 'explore'>; id: string } | null;
+  closeUnderReview(): void;
   /** The account page (#/profile): sign in, or see and edit your profile. Full page over the map; replaces a case study. */
   profileOpen: boolean;
   openProfile(): void;
@@ -246,13 +252,15 @@ export const useUi = create<UiState>((set, get) => ({
   view: 'explore',
   phase: 'intro',
   caseStudy: null,
-  openCaseStudy: (id) => set({ caseStudy: id, page: null }),
+  openCaseStudy: (id) => set({ caseStudy: resolveCaseStudyId(id), page: null, underReview: null }),
   closeCaseStudy: () => set({ caseStudy: null }),
+  underReview: null,
+  closeUnderReview: () => set({ underReview: null }),
   profileOpen: false,
-  openProfile: () => set({ profileOpen: true, caseStudy: null, page: null }),
+  openProfile: () => set({ profileOpen: true, caseStudy: null, page: null, underReview: null }),
   closeProfile: () => set({ profileOpen: false }),
   page: null,
-  openPage: (page) => set({ page, profileOpen: false, caseStudy: null }),
+  openPage: (page) => set({ page, profileOpen: false, caseStudy: null, underReview: null }),
   closePage: () => set({ page: null }),
   investigation: EMPTY_INVESTIGATION,
   years: DEFAULT_YEARS,
@@ -288,9 +296,16 @@ export const useUi = create<UiState>((set, get) => ({
   setPhase: (p) => set({ phase: p }),
   openAnalysis: (id, opts) => {
     const view = opts?.view ?? 'analysis';
+    if (!isPublished(id)) {
+      // A hidden area never becomes the investigation, so nothing asks the backend about it.
+      get().goExplore('intro');
+      set({ underReview: { view: view === 'explore' ? 'analysis' : view, id }, caseStudy: null, page: null, profileOpen: false });
+      return;
+    }
     const w = opts?.window ?? ANALYSIS_WINDOW;
     set({
       view,
+      underReview: null,
       investigation: {
         study: { id, name: opts?.name },
         aoi: opts?.geometry ? { geometry: opts.geometry, source: 'study', name: opts?.name } : null,
@@ -322,6 +337,7 @@ export const useUi = create<UiState>((set, get) => ({
     set((s) => ({
       view: 'explore',
       phase: phase ?? s.phase,
+      underReview: null,
       // Leaving a study ends that investigation; an unregistered candidate AOI (drawn/searched) is kept.
       investigation: s.investigation.study ? { ...EMPTY_INVESTIGATION } : s.investigation,
       compare: false,

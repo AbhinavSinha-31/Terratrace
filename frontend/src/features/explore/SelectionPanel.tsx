@@ -5,6 +5,7 @@ import { ArrowRight, Eraser, Hexagon, Map as MapIcon, SquareDashed, Trees } from
 import { client } from '../../data/client';
 import { useAreaContext, useCandidateRegistration, useHealth, useLulcConfig } from '../../data/queries';
 import { fmtShare } from '../../lib/format';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
 import { selectCandidate, useAnalysisWindow, useUi } from '../../state/store';
 import { geometryAreaKm2, geometryCentroid, fmtLatLon } from '../../lib/geo';
 import { DEFAULT_YEARS, sourceLabel } from '../../lib/time';
@@ -109,9 +110,9 @@ function SelectionPanelBody({ selection }: { selection: NonNullable<ReturnType<t
   const tooSmall = area < min;
   const eeReady = health?.analysis.status === 'ready';
   const backendDown = health && !health.backend;
-  // Largest area the backend can analyse interactively (public limit from /api/health; never silently reduced).
-  const interactiveMax = health?.limits.interactive_max_km2;
-  const tooHeavy = !tooLarge && interactiveMax !== undefined && area > interactiveMax;
+  // Largest area the backend analyses for forest change (shared/limits.json, the value the backend enforces).
+  const interactiveMax = MAX_FOREST_CHANGE_AREA_KM2;
+  const tooHeavy = !tooLarge && area > interactiveMax;
   // Every area can be analysed (no forest / latitude refusal). Only a geometry the backend cannot accept blocks Run.
   const invalidShape = !tooLarge && !tooSmall && !tooHeavy && preview.data && !preview.data.valid && preview.data.message ? preview.data : null;
   const blocked = tooLarge || tooSmall || tooHeavy || !!invalidShape || !!backendDown;

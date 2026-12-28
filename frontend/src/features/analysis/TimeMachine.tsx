@@ -10,6 +10,7 @@ import { SEVERITY_COLOR } from '../../lib/palette';
 import { Button, IconButton, Menu, Tooltip } from '../../design';
 import { compareBlockedReason, useAnalysisState, useImageryState } from '../../data/viewState';
 import { useAreaLimits } from '../lulc/limits';
+import { useUrbanStudy } from '../lulc/urban';
 
 const LEVEL: Record<ChangeLevel, { fill: string; line: string; label: string }> = {
   low: { fill: 'rgba(76,183,130,0.10)', line: 'rgba(76,183,130,0.55)', label: 'Low change' },
@@ -41,6 +42,8 @@ export function TimeMachine({ compact = false }: { compact?: boolean }) {
   const analysis = useCurrentBundle();
   const result = useCurrentAnalysis().data;
   const limits = useAreaLimits();
+  // Urban studies say this in their Forest change tab; here it would only crowd the land-cover KPI bar.
+  const urban = useUrbanStudy(useUi((s) => s.investigation.study?.id ?? null)) !== null;
   const years = useUi((s) => s.years);
   const year = useUi((s) => s.investigation.imageryYear);
   const win = useAnalysisWindow();
@@ -172,7 +175,7 @@ export function TimeMachine({ compact = false }: { compact?: boolean }) {
             <span className="text-[10.5px] text-ink-4">not yet analysed</span>
           </div>
         )}
-        {idle && limits.forestTooLarge && (
+        {idle && limits.forestTooLarge && !urban && (
           <div className="text-[10.5px] text-ink-4" data-testid="pending-window-too-large">Too large for forest change (limit {limits.forestMax.toLocaleString()} km²)</div>
         )}
       </div>

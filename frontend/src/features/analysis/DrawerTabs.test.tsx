@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
+import { fmtKm2 } from '../../lib/format';
 
-// Size limits as the backend serves them: forest change 1,500 km² (/api/health), land cover 3,000 km² (/api/lulc-config).
-const state = vi.hoisted(() => ({ area: 2335, analysis: null as unknown }));
+// Size limits: forest change MAX_FOREST_CHANGE_AREA_KM2 (shared/limits.json), land cover 3,000 km² (/api/lulc-config).
+const state = vi.hoisted(() => ({ area: 2335, analysis: null as unknown, items: [] as { id: string; focus?: 'land' }[] }));
 vi.mock('../../data/queries', () => ({
-  useSelectedAoi: () => ({ id: 'aoi-c465325affc4', name: 'Noida–Ghaziabad', area_km2: state.area }),
+  useSelectedAoi: () => ({ id: 'aoi-0123456789ab', name: 'Large district', area_km2: state.area }),
   useCurrentAnalysis: () => state.analysis,
   useSelectedEvent: () => null,
-  useStudyAreas: () => ({ data: { items: [] } }),
+  useStudyAreas: () => ({ data: { items: state.items } }),
   useHealth: () => ({ data: { limits: { max_aoi_km2: 2500, min_aoi_km2: 0.5, interactive_max_km2: 1500 } } }),
   useLulcConfig: () => ({ data: { max_aoi_km2: 3000 } }),
 }));
@@ -31,14 +33,35 @@ const { useUi } = await import('../../state/store');
 
 // The forest-change analysis of an area above its limit, as the backend answers it.
 const TOO_LARGE = { status: 'success', data: { status: 'UNAVAILABLE', bundle: null, reason: 'Analysis area exceeds TerraTrace’s 1,500 km² limit.',
-  error: { code: 'analysis_too_large', user_message: '…', retryable: false }, aoi: { name: 'Noida–Ghaziabad' } }, refetch: vi.fn() };
+  error: { code: 'analysis_too_large', user_message: '…', retryable: false }, aoi: { name: 'Large district' } }, refetch: vi.fn() };
 const IDLE = { status: 'idle', data: undefined, refetch: vi.fn() };
 
-afterEach(() => { cleanup(); useUi.setState({ tab: 'overview' }); });
+afterEach(() => { cleanup(); useUi.setState({ tab: 'overview' }); state.items = []; });
 
 const tabs = () => screen.getAllByRole('tab').map((t) => t.getAttribute('data-tab'));
 
 describe('analysis drawer tabs and area limits', () => {
+  it('featured urban study: land cover first and opened, forest change a secondary tab, forest layers off', async () => {
+    state.area = 2335; state.analysis = TOO_LARGE; state.items = [{ id: 'aoi-0123456789ab', focus: 'land' }];
+    useUi.setState((s) => ({ layers: { ...s.layers, forest: true, change: true, intensity: true } }));
+    render(<DrawerBody />);
+    expect(tabs()).toEqual(['land', 'overview', 'ask']);
+    expect(screen.getByRole('tab', { name: /Forest change/ })).toBeTruthy();
+    expect(await screen.findByTestId('lulc-panel-stub')).toBeTruthy();
+    const { forest, change, intensity, ndvi } = useUi.getState().layers;
+    expect([forest, change, intensity, ndvi]).toEqual([false, false, false, false]);
+  });
+
+  it('featured urban study with a forest result (Gurugram size): same tabs, events inside the forest tab', async () => {
+    state.area = 384; state.items = [{ id: 'aoi-0123456789ab', focus: 'land' }];
+    state.analysis = { status: 'success', data: { status: 'READY', bundle: { events: { features: [{}] } }, aoi: { name: 'Gurugram' } }, refetch: vi.fn() };
+    render(<DrawerBody />);
+    expect(tabs()).toEqual(['land', 'overview', 'ask']);                     // no separate Events tab
+    fireEvent.click(screen.getByRole('tab', { name: /Forest change/ }));
+    expect(await screen.findByTestId('overview-stub')).toBeTruthy();
+    expect(screen.getByTestId('events-stub')).toBeTruthy();
+  });
+
   it('1,500–3,000 km²: Land tab visible and opened, forest change blocked with a short note', async () => {
     state.area = 2335; state.analysis = TOO_LARGE;
     render(<DrawerBody />);
@@ -47,7 +70,7 @@ describe('analysis drawer tabs and area limits', () => {
     expect(screen.getByTestId('carbon-stub')).toBeTruthy();                      // carbon beside it; no quick scan
     expect(screen.getByRole('tab', { name: /Land cover & carbon/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: /Forest change/ }));
-    expect((await screen.findByTestId('forest-too-large')).textContent).toMatch(/Too large for forest change.*2,335 km².*1,500 km²/);
+    expect((await screen.findByTestId('forest-too-large')).textContent).toMatch(new RegExp(`Too large for forest change.*2,335 km².*${fmtKm2(MAX_FOREST_CHANGE_AREA_KM2)} km²`));
     expect(screen.queryByText(/Run analysis/)).toBeNull();                       // no forest run offered
     fireEvent.click(screen.getByRole('button', { name: /Open land cover/ }));
     expect(await screen.findByTestId('lulc-panel-stub')).toBeTruthy();

@@ -6,6 +6,7 @@ import { useLulc, useLulcChange, useLulcConfig, useLulcSeries, useRunLulc, useRu
 import type { LulcLayer, LulcMap, LulcSeries } from '../../data/contracts';
 import { useUi, type LulcView } from '../../state/store';
 import { LulcAreaChart, LulcChangeChart, LulcSeriesChart } from '../../components/charts/LulcCharts';
+import { sensorNames } from '../../lib/format';
 
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(d)} %`);
 const km2 = (v: number) => `${v >= 100 ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v.toFixed(1)} km²`;
@@ -197,7 +198,7 @@ export function LulcPanel() {
   const layerOptions = [{ value: 'off', label: 'Off' },
     ...(d?.status === 'READY' ? [{ value: 'lulc', label: 'Classes' }, { value: 'confidence', label: 'Confidence' }] : []),
     ...(changeReady ? [{ value: 'change', label: `Change ${view.from}→${view.to}` }] : [])];
-  const sensors = cfg.sensors.map((s) => (s === 'LC08' ? 'Landsat 8' : s === 'LC09' ? 'Landsat 9' : s)).join(' + ');
+  const sensors = sensorNames(cfg.sensors);
   return (
     <div className="space-y-3" data-testid="lulc-panel" data-status={d?.status ?? 'loading'}>
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -25,6 +25,7 @@ const ProfilePage = lazy(() => import('../features/account/ProfilePage').then((m
 const MyScansPage = lazy(() => import('../features/account/MyScansPage').then((m) => ({ default: m.MyScansPage })));
 const CommunityPage = lazy(() => import('../features/community/CommunityPage').then((m) => ({ default: m.CommunityPage })));
 const SignInDialog = lazy(() => import('../features/account/SignInDialog').then((m) => ({ default: m.SignInDialog })));
+const UnderReviewPage = lazy(() => import('../features/casestudy/UnderReview').then((m) => ({ default: m.UnderReviewPage })));
 const AboutModal = lazy(() => import('../features/shell/AboutModal').then((m) => ({ default: m.AboutModal })));
 
 /** True from the first time `flag` is true: a page stays mounted after its first opening (its own exit animation runs). */
@@ -75,6 +76,7 @@ export function App() {
   useBackendRecovery();  // a backend that comes back after an outage is used again without a reload
   const askMounted = useOpenedOnce(useChat((s) => s.askOpen));
   const caseStudyMounted = useOpenedOnce(useUi((s) => !!s.caseStudy));
+  const underReviewMounted = useOpenedOnce(useUi((s) => !!s.underReview));
   const aboutMounted = useOpenedOnce(useUi((s) => s.aboutOpen));
   const profileMounted = useOpenedOnce(useUi((s) => s.profileOpen));
   const scansMounted = useOpenedOnce(useUi((s) => s.page?.kind === 'scans'));
@@ -105,6 +107,7 @@ export function App() {
         <Suspense fallback={null}>
           {askMounted && <AskPage />}
           {caseStudyMounted && <CaseStudyPage />}
+          {underReviewMounted && <UnderReviewPage />}
           {profileMounted && <ProfilePage />}
           {scansMounted && <MyScansPage />}
           {communityMounted && <CommunityPage />}

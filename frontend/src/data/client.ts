@@ -12,6 +12,7 @@ import type {
   QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer, LulcConfig, LulcMap, LulcChange, LulcSeries,
 } from './contracts';
 import { geometryAreaKm2, geometryBbox, geometryCentroid } from '../lib/geo';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../lib/limits';
 
 // Same-origin "/api" in dev (Vite proxy) and single-port mode; the backend's public URL + "/api" when the frontend is
 // hosted separately (e.g. VITE_API_BASE=https://api.example.com/api). A public URL only — never a credential.
@@ -170,7 +171,7 @@ export const client = {
         analysis: { status: 'offline', detail: 'Analysis unavailable' },
         explainer: { status: 'offline', detail: 'Unavailable' },
         geocoder: { status: 'offline', detail: 'Offline gazetteer' },
-        limits: { max_aoi_km2: 2500, min_aoi_km2: 0.5 },
+        limits: { max_aoi_km2: 2500, min_aoi_km2: 0.5, interactive_max_km2: MAX_FOREST_CHANGE_AREA_KM2 },
       };
     }
   },

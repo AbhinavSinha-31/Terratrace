@@ -46,6 +46,10 @@ export interface StudyArea {
   /** "land": a land / heat case study (quick scans pre-computed; no forest analysis is run when it opens). */
   focus?: 'land';
   focus_note?: string;
+  /** Urban featured area with a published research case study (its id in features/casestudy). */
+  case_study?: string;
+  /** Present while the area's heat-island figure is under review: the reason, shown instead of any UHI value. */
+  uhi_withheld?: string;
   bbox: [number, number, number, number];
   center: [number, number];
   geometry: AoiGeometry;
@@ -714,7 +718,8 @@ export interface QuickScanLandCover extends QuickScanSection {
 }
 export interface AdvisorClass { key: string; name: string; color: string; dynamic_world: string[]; area_km2: number; share: number | null }
 export interface QuickScanUhi {
-  status: 'READY' | 'UNAVAILABLE'; label: string; reason?: string; value_c?: number; built_mean_c?: number; other_mean_c?: number;
+  /** WITHHELD: the area's heat-island figure is under review (registry "uhi_withheld"); `reason` says why. */
+  status: 'READY' | 'UNAVAILABLE' | 'WITHHELD'; label: string; reason?: string; value_c?: number; built_mean_c?: number; other_mean_c?: number;
   built_km2?: number; built_share?: number; other_km2?: number;
 }
 export interface QuickScanLst extends QuickScanSection {
@@ -723,7 +728,7 @@ export interface QuickScanLst extends QuickScanSection {
   per_class?: { key: string; name: string; mean_c: number; area_km2: number; water: boolean }[];
   uhi?: QuickScanUhi;
   /** Built − vegetated land (water and bare ground excluded), derived from the per-class means. */
-  uhi_vegetated?: { status: 'READY' | 'UNAVAILABLE'; label: string; reason?: string; value_c?: number; built_mean_c?: number;
+  uhi_vegetated?: { status: 'READY' | 'UNAVAILABLE' | 'WITHHELD'; label: string; reason?: string; value_c?: number; built_mean_c?: number;
     vegetated_mean_c?: number; built_km2?: number; vegetated_km2?: number; note?: string } | null;
 }
 

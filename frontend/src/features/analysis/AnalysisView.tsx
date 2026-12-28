@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Hourglass, Layers, LayoutDashboard, Leaf, ListTree, Maximize2, MessageSquarePlus, MessagesSquare, ScanSearch } from 'lucide-react';
 import { useCurrentAnalysis, useSelectedAoi, useSelectedEvent, useStudyAreas } from '../../data/queries';
@@ -20,6 +20,7 @@ import { AreaChat } from '../chat/AreaChat';
 import { CarbonPanel } from '../lulc/CarbonPanel';
 import { LulcPanel } from '../lulc/LulcPanel';
 import { useAreaLimits } from '../lulc/limits';
+import { useUrbanStudy } from '../lulc/urban';
 import { SaveScanButton } from '../account/SaveScanButton';
 import { startDiscussion } from '../community/compose';
 import type { AnalysisResult } from '../../data/contracts';
@@ -29,7 +30,7 @@ type DrawerTab = 'overview' | 'events' | 'land' | 'ask';
 /**
  * The intelligence drawer: always tabbed. "Forest change" (Overview / Events) holds the forest-change analysis or its
  * status; "Land, heat & carbon" holds the land-cover map and the quick scan and is shown whenever the area is within
- * the LAND-COVER limit — the forest-change limit (1,500 km²) never hides it. An area too large for forest change opens
+ * the LAND-COVER limit — the forest-change limit (MAX_FOREST_CHANGE_AREA_KM2) never hides it. An area too large for forest change opens
  * on the Land tab.
  */
 export function DrawerBody() {
@@ -41,17 +42,25 @@ export function DrawerBody() {
   const limits = useAreaLimits();
   const hasBundle = !!q.data?.bundle;
   const count = q.data?.bundle?.events.features.length;
-  // Forest change impossible for this area's size, land cover possible: start on the Land tab (once per area).
+  // A featured urban study (Gurugram, Delhi, Noida, Ghaziabad): one layout for every city — land cover first, forest change as
+  // a secondary tab (its Overview and events together), forest map layers off until switched on.
+  const urban = useUrbanStudy(aoi?.id) !== null && limits.landCover;
+  // Forest change impossible for this area's size, or an urban study: start on the Land tab (once per area).
   useEffect(() => {
-    if (limits.forestTooLarge && limits.landCover && (tab === 'overview' || tab === 'events')) setTab('land');
+    if ((urban || (limits.forestTooLarge && limits.landCover)) && (tab === 'overview' || tab === 'events')) setTab('land');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aoi?.id, limits.forestTooLarge, limits.landCover]);
-  const tabs = ([
+  }, [aoi?.id, urban, limits.forestTooLarge, limits.landCover]);
+  useUrbanLayerDefaults(aoi?.id ?? null, urban);
+  const tabs = (urban ? [
+    ['land', 'Land cover & carbon', Leaf],
+    ['overview', 'Forest change', LayoutDashboard],
+    ['ask', 'Ask', MessagesSquare],
+  ] : [
     ['overview', hasBundle ? 'Overview' : 'Forest change', LayoutDashboard],
     ...(hasBundle ? [['events', 'Events', ListTree]] : []),
     ...(limits.landCover ? [['land', 'Land cover & carbon', Leaf]] : []),
     ['ask', 'Ask', MessagesSquare],
-  ] as [DrawerTab, string, typeof Leaf][]);
+  ]) as [DrawerTab, string, typeof Leaf][];
   const shown: DrawerTab = tabs.some(([k]) => k === tab) ? (tab as DrawerTab) : 'overview';
   const title = hasBundle ? 'Intelligence' : q.data ? statusCopy(q.data).title : q.status === 'idle' ? 'Ready to analyze' : 'Intelligence';
   return (
@@ -86,13 +95,27 @@ export function DrawerBody() {
               {selected ? <EventInspector event={selected} />
                 : shown === 'land' ? <div className="space-y-6"><LulcPanel /><CarbonPanel /></div>
                 : !hasBundle ? <ForestStatus landCover={limits.landCover} tooLarge={limits.forestTooLarge} area={limits.area} forestMax={limits.forestMax} onLand={() => setTab('land')} />
-                : shown === 'overview' ? <><Overview /><div className="mt-6"><AreaContextPanel /></div></> : <EventList />}
+                : shown === 'overview' ? <><Overview />{urban && <div className="mt-6" data-testid="urban-forest-events"><EventList /></div>}<div className="mt-6"><AreaContextPanel /></div></> : <EventList />}
             </motion.div>
           </AnimatePresence>
         </div>
       )}
     </div>
   );
+}
+
+/** Map layers of a featured urban study: the forest-change overlays (forest cover, NDVI change, detected change, change
+ *  intensity) start OFF — the land-cover classes are the study's map — and come back with their defaults when a
+ *  non-urban area is opened next. Applied once per area, so switching a layer on by hand sticks. */
+function useUrbanLayerDefaults(aoiId: string | null, urban: boolean) {
+  const prev = useRef<{ id: string | null; urban: boolean }>({ id: null, urban: false });
+  useEffect(() => {
+    if (!aoiId || prev.current.id === aoiId) return;
+    const { setLayer } = useUi.getState();
+    if (urban) (['forest', 'ndvi', 'change', 'intensity'] as const).forEach((k) => setLayer(k, false));
+    else if (prev.current.urban) { setLayer('forest', true); setLayer('change', true); setLayer('intensity', true); }
+    prev.current = { id: aoiId, urban };
+  }, [aoiId, urban]);
 }
 
 /** The forest-change tab without a READY result: too large, not run yet, failed, or unavailable — and the reference context. */

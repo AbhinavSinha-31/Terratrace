@@ -6,6 +6,8 @@ import { ApiError } from '../../data/client';
 import type { QuickScan, QuickScanLayer, QuickScanSeason, QuickScanSource } from '../../data/contracts';
 import { useUi } from '../../state/store';
 import { TierBadge } from '../shell/TierBadge';
+import { fmtKm2 } from '../../lib/format';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
 
 const SEASONS: { value: QuickScanSeason; label: string }[] = [
   { value: 'all', label: 'All months' }, { value: 'mam', label: 'Mar–May' }, { value: 'jja', label: 'Jun–Aug' },
@@ -60,7 +62,7 @@ function Unavailable({ reason }: { reason?: string | null }) {
 const NEXT_STEP: Record<string, { title: string; next: string }> = {
   quota_restricted: { title: 'Earth Engine refused the request (quota)', next: 'Run the quick scan again in a few minutes. Stored scans still open.' },
   ee_unconfigured: { title: 'Earth Engine is off on this server', next: 'Quick scans need live Earth Engine. Ask whoever runs this server to configure it.' },
-  area_too_large: { title: 'Area too large for a quick scan', next: 'Draw a smaller area (up to 1,500 km²) and run the quick scan there.' },
+  area_too_large: { title: 'Area too large for a quick scan', next: `Draw a smaller area (up to ${fmtKm2(MAX_FOREST_CHANGE_AREA_KM2)} km²) and run the quick scan there.` },
   ee_throttled: { title: 'Earth Engine is busy', next: 'Wait a few minutes, then run the quick scan again.' },
   ee_timeout: { title: 'Earth Engine took too long', next: 'Run it again; All months or a smaller area usually finishes faster.' },
   quickscan_failed: { title: 'The quick scan could not be computed', next: 'Run it again in a few minutes. Nothing was stored, so no stale values are shown.' },

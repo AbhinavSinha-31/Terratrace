@@ -9,19 +9,21 @@ import { selectCandidate, useUi } from '../../state/store';
 import { useMapRegistry } from '../map/registry';
 import { bboxAreaKm2, bboxPolygon, geometryAreaKm2, squareAround } from '../../lib/geo';
 import { Tooltip } from '../../design';
+import { openStudyAreaById } from './openFeatured';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
 
 /**
- * A searched region is selected as-is only up to the backend's interactive analysis limit
- * (TT_INTERACTIVE_MAX_KM2, default 1,500 km²); larger regions get a sample square at their centre,
+ * A searched region is selected as-is only up to the forest-change analysis limit
+ * (MAX_FOREST_CHANGE_AREA_KM2, shared/limits.json); larger regions get a sample square at their centre,
  * so a search never selects an area that cannot be analysed. Navigation is never limited.
  */
-const MAX_DIRECT_KM2 = 1500;
+const MAX_DIRECT_KM2 = MAX_FOREST_CHANGE_AREA_KM2;
 /** Largest searched outline selected as-is: the land-cover limit (backend/config.toml [lulc] max_aoi_km2). */
 const MAX_BOUNDARY_KM2 = 3000;
 
 export function selectSearchResult(r: SearchResult) {
   const ui = useUi.getState();
-  if (r.kind === 'featured' && r.study_area_id) return ui.openAnalysis(r.study_area_id, { name: r.name });
+  if (r.kind === 'featured' && r.study_area_id) return openStudyAreaById(r.study_area_id, r.name);
   ui.setPhase('explore');
   if (r.bbox) ui.requestCamera({ kind: 'bbox', bbox: r.bbox });
   else ui.requestCamera({ kind: 'point', point: r.center });

@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Building2, ChevronRight, Database, Layers3, ShieldCheck, Trees } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import { useFeaturedSummary, useHealth, useStudyAreas, useStudyCard } from '../../data/queries';
+import { ArrowLeft, BookOpenText, Building2, ChevronRight, Database, Layers3, ShieldCheck, Trees } from 'lucide-react';
+import { useQueries } from '@tanstack/react-query';
+import { lulcKey, useFeaturedSummary, useHealth, useLulcConfig, useStudyAreas, useStudyCard } from '../../data/queries';
 import { client } from '../../data/client';
 import { ChatLauncher } from '../chat/ChatLauncher';
 import { selectCandidate, useUi } from '../../state/store';
 import type { StudyArea } from '../../data/contracts';
-import { fmtHa, fmtKm2, shortBiome } from '../../lib/format';
+import { fmtHa, fmtKm2, sensorNames, shortBiome } from '../../lib/format';
 import { useBreakpoint } from '../../lib/useLayout';
 import { DEFAULT_ANALYSIS_WINDOW, ERAS } from '../../lib/time';
 import { Badge, IconButton, Segmented, Skeleton, StateView, TerratraceMark, Tooltip } from '../../design';
@@ -15,7 +15,9 @@ import { AnimatedNumber } from '../../design/Metric';
 import { DrawHint, SearchBar } from './SearchBar';
 import { SelectionPanel } from './SelectionPanel';
 import { CaseStudyCard } from '../casestudy/CaseStudyCard';
-import { CASE_STUDIES, useCaseStudy } from '../casestudy/data';
+import { CASE_STUDIES } from '../casestudy/data';
+import { openFeatured } from './openFeatured';
+import { isCaseStudyPublished } from '../../lib/published';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -64,50 +66,39 @@ const signed = (v: number, d = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.
 /** One urban study's headline figures — always from TERRATRACE's own stored results, never typed in. */
 interface UrbanRow { id: string; name: string; source: string; period: string; built: string | null; heat: string | null; open(): void }
 
-/** Urban studies: land-focus featured areas (from their stored quick scans) and the static urban case studies (from the
- *  research pipeline's published results). A study without stored figures is simply not listed. */
-function useUrbanRows(): { rows: UrbanRow[]; loading: boolean } {
+/** Urban studies: the featured urban ("land" focus) areas, each with its built-up change from the SAME any-city land cover
+ *  (one Landsat 8 method, the same first and last year for every city), so the figures are comparable. Read-only: only
+ *  stored maps are shown, nothing is computed here. A research case study's own figure stays on its case-study page.
+ *  Heat-island figures are not shown while they are under review (registry "uhi_withheld"). */
+function useUrbanRows(): { rows: UrbanRow[]; loading: boolean; years: [number, number] | null; sensors: string; withheld: boolean } {
   const items = useStudyAreas().data?.items ?? [];
   const land = items.filter((a) => a.focus === 'land');
-  const first = land[0]?.id ?? null;
-  // Latest stored scan (all months) of the first land-focus area, then its comparison with the first scan year.
-  const latest = useQuery({ queryKey: ['overview-qs', first], queryFn: () => client.quickScan(first!, null, 'all'), enabled: !!first, staleTime: 60_000, retry: false });
-  const d = latest.data?.status === 'READY' ? latest.data : null;
-  const cmp = useQuery({
-    queryKey: ['overview-qs-compare', first, d?.first_year, d?.year],
-    queryFn: () => client.quickScanCompare(first!, d!.first_year, d!.year, 'all'),
-    enabled: !!d && d.first_year < d.year, staleTime: 60_000, retry: false,
+  const cfg = useLulcConfig().data;
+  const years: [number, number] | null = cfg ? [cfg.years[0], cfg.last_year] : null;
+  const maps = useQueries({
+    queries: land.flatMap((area) => (years ?? []).map((y) => ({
+      queryKey: lulcKey(area.id, y), queryFn: () => client.lulc(area.id, y), staleTime: 60_000, retry: false,
+    }))),
   });
-  const cs = useCaseStudy(CASE_STUDIES[0]?.id ?? null).data;
   const rows: UrbanRow[] = [];
-  const area = land[0];
-  if (area && d) {
-    const c = cmp.data?.status === 'READY' ? cmp.data.landcover : null;
-    const veg = d.lst?.uhi_vegetated;
+  land.forEach((area, i) => {
+    const [a, b] = [maps[2 * i]?.data, maps[2 * i + 1]?.data];
+    const built = (m: typeof a) => (m?.status === 'READY' ? m.classes?.find((c) => c.key === 'built')?.area_km2 : undefined);
+    const [ka, kb] = [built(a), built(b)];
+    if (!years || ka == null || kb == null) return;
     rows.push({
-      id: area.id, name: area.short_name, source: 'Quick scan · Dynamic World + Landsat',
-      period: c ? `${cmp.data!.from_year}→${cmp.data!.to_year}` : String(d.year),
-      built: c?.built_expansion_km2 != null ? `${signed(c.built_expansion_km2)} km²${c.built_expansion_pct != null ? ` (${signed(c.built_expansion_pct)} %)` : ''}` : null,
-      heat: veg?.status === 'READY' && veg.value_c != null ? `${signed(veg.value_c)} °C vs vegetated land, ${d.year}` : null,
-      open: () => { useUi.getState().openAnalysis(area.id, { name: area.name, geometry: area.geometry, run: false }); useUi.getState().setTab('land'); },
+      id: area.id, name: area.short_name, source: `Land cover · ${cfg ? sensorNames(cfg.sensors) : 'Landsat'}, same method for every city`,
+      period: `${years[0]}→${years[1]}`, built: `${signed(kb - ka)} km² (${signed((kb / ka - 1) * 100)} %)`,
+      heat: null,   // withheld while the weather-normalised multi-period UHI is reviewed; then that method's figure
+      open: () => openFeatured(area),
     });
-  }
-  if (cs) {
-    const b = cs.net_change.find((n) => /^built/i.test(n.class));
-    rows.push({
-      id: cs.id, name: CASE_STUDIES[0].name, source: 'Case study · Landsat land-cover pipeline',
-      period: b ? `${b.from_year}→${b.to_year}` : '',
-      built: b ? `${signed(b.delta_km2)} km²` : null,
-      // The case study's surface heat (UHI) results were withdrawn in pipeline 1.0.2, pending a weather-normalised method.
-      heat: null,
-      open: () => useUi.getState().openCaseStudy(cs.id),
-    });
-  }
-  return { rows: rows.filter((r) => r.built || r.heat), loading: latest.isLoading || cmp.isLoading };
+  });
+  return { rows, loading: !cfg || maps.some((q) => q.isLoading), years, sensors: cfg ? sensorNames(cfg.sensors) : '',
+           withheld: land.some((a) => a.uhi_withheld) };
 }
 
 function UrbanOverview() {
-  const { rows, loading } = useUrbanRows();
+  const { rows, loading, years, sensors, withheld } = useUrbanRows();
   if (loading && !rows.length) return <div className="mt-4 space-y-2"><Skeleton className="h-14 rounded-md" /><Skeleton className="h-14 rounded-md" /></div>;
   if (!rows.length) {
     return (
@@ -132,7 +123,10 @@ function UrbanOverview() {
           </button>
         </li>
       ))}
-      <li className="text-[11px] leading-snug text-ink-3">TERRATRACE&apos;s own analyses only · different methods, so figures are not added up</li>
+      <li className="text-[11px] leading-snug text-ink-3" data-testid="overview-urban-note">
+        TERRATRACE&apos;s own land-cover maps · {sensors} only, {years ? `${years[0]} and ${years[1]}` : 'the same years'}, the same method for every city
+        {withheld && ' · heat-island figures withheld while a weather-normalised method is reviewed'}
+      </li>
     </ul>
   );
 }
@@ -159,15 +153,14 @@ function useForestTotals() {
 function useFeaturedCounts() {
   const items = useStudyAreas().data?.items ?? [];
   const land = items.filter((a) => a.focus === 'land').length;
-  return { total: items.length + CASE_STUDIES.length, forest: items.length - land, urban: land + CASE_STUDIES.length };
+  const own = standaloneCaseStudies(items).length;
+  return { total: items.length + own, forest: items.length - land, urban: land + own };
 }
 
-/** Open a featured area as its card does: a forest site opens its stored analysis; an urban one its land & heat tab. */
-function openFeatured(area: StudyArea) {
-  const land = area.focus === 'land';
-  useUi.getState().openAnalysis(area.id, { name: area.name, geometry: area.geometry, window: area.default_window ? { start: area.default_window[0], end: area.default_window[1] } : undefined, run: !land });
-  if (land) useUi.getState().setTab('land');
-}
+/** Case studies without a featured area of their own (one that has an area is a link on that area's card instead). */
+/** Case studies whose area is published (shared/published.json): a hidden area's case study has no card, even offline. */
+const SHOWN_CASE_STUDIES = CASE_STUDIES.filter((c) => isCaseStudyPublished(c.id));
+const standaloneCaseStudies = (items: StudyArea[]) => SHOWN_CASE_STUDIES.filter((c) => !items.some((a) => a.case_study === c.id));
 
 /** Quick-start chips under the search: only featured areas with a PUBLISHED result (a stored READY forest analysis,
  *  or an urban area whose stored scans the overview lists). Control sites are left out. */
@@ -175,7 +168,7 @@ function QuickStart() {
   const items = useStudyAreas().data?.items ?? [];
   const ready = new Set((useFeaturedSummary().data?.items ?? []).filter((i) => i.status === 'READY').map((i) => i.id));
   const urban = new Set(useUrbanRows().rows.map((r) => r.id));
-  const chips = items.filter((a) => (a.focus === 'land' ? urban.has(a.id) : ready.has(a.id) && !isControlArea(a))).slice(0, 5);
+  const chips = items.filter((a) => (a.focus === 'land' ? urban.has(a.id) : ready.has(a.id) && !isControlArea(a))).slice(0, 6);
   if (!chips.length) return null;
   return (
     <div className="mt-3 flex max-w-[560px] flex-wrap items-center gap-1.5" data-testid="quick-start" data-map-occluder>
@@ -344,7 +337,6 @@ function featuredCell(i: number, n: number): string {
 }
 
 function FeaturedCard({ area, index, highlight, cell }: { area: StudyArea; index: number; highlight: boolean; cell: string }) {
-  const open = useUi((s) => s.openAnalysis);
   const hover = useUi((s) => s.hoverAoi);
   const hovered = useUi((s) => s.hoveredAoiId === area.id);
   const [state, ...rest] = area.region.split(',').map((s) => s.trim());
@@ -356,18 +348,21 @@ function FeaturedCard({ area, index, highlight, cell }: { area: StudyArea; index
   const { status, detail, reason } = land ? { status: 'Urban case study' as typeof card.status, detail: 'Urban expansion + land surface temperature', reason: area.focus_note ?? null } : card;
   const tone = land ? 'text-accent' : status === 'Analysis ready' ? 'text-live' : status === 'Processing' ? 'text-accent' : status === 'Scientific validation required' || status === 'Analysis failed' ? 'text-bad' : 'text-warn';
   const dot = land ? 'bg-accent' : status === 'Analysis ready' ? 'bg-live' : status === 'Processing' ? 'bg-accent animate-pulse' : status === 'Scientific validation required' || status === 'Analysis failed' ? 'bg-bad' : 'bg-warn';
+  // The card is a container: its main button opens the live analysis; a published case study gets its own link below
+  // (a link cannot sit inside a button).
   return (
-    <motion.button
+    <motion.div
       initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + index * 0.07, duration: 0.5, ease: EASE }}
+      data-card-status={status} data-featured-id={area.id}
+      onMouseEnter={() => hover(area.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(area.id)} onBlur={() => hover(null)}
+      className={`tt-card group relative flex flex-col overflow-hidden rounded-lg text-left ${cell} ${hovered || highlight ? 'is-hover' : ''}`}
+    >
+    <button type="button" className="flex flex-1 flex-col text-left outline-none" data-testid="featured-card-open"
       onClick={() => {
         if (import.meta.env.DEV) console.debug('[analysis] featured card click', { id: area.id, bbox: area.bbox, window: DEFAULT_ANALYSIS_WINDOW });
         // The site's default window (measured-analysable years): a stored result for it opens instantly.
-        open(area.id, { name: area.name, geometry: area.geometry, window: area.default_window ? { start: area.default_window[0], end: area.default_window[1] } : undefined, run: !land });
-        if (land) useUi.getState().setTab('land');
+        openFeatured(area);
       }}
-      data-card-status={status}
-      onMouseEnter={() => hover(area.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(area.id)} onBlur={() => hover(null)}
-      className={`tt-card group relative flex flex-col overflow-hidden rounded-lg text-left ${cell} ${hovered || highlight ? 'is-hover' : ''}`}
       aria-label={`Open featured investigation: ${area.name}`}
     >
       <div className="relative h-[clamp(76px,10.5vh,124px)] overflow-hidden">
@@ -414,7 +409,14 @@ function FeaturedCard({ area, index, highlight, cell }: { area: StudyArea; index
           )}
         </div>
       </div>
-    </motion.button>
+    </button>
+    {area.case_study && (
+      <button type="button" onClick={() => useUi.getState().openCaseStudy(area.case_study!)} data-testid="featured-card-case-study"
+        className="tt-press mx-4 -mt-1.5 mb-3 inline-flex items-center gap-1.5 self-start rounded-sm text-[12px] font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent">
+        <BookOpenText size={13} /> Read the case study
+      </button>
+    )}
+    </motion.div>
   );
 }
 
@@ -455,11 +457,13 @@ function Featured() {
         {isError && (
           <div className="tt-panel w-[min(300px,82vw)] shrink-0 sm:col-span-6 sm:w-auto"><StateView kind="service-unavailable" title="Investigations unavailable" onRetry={() => refetch()}>{(error as Error)?.message}</StateView></div>
         )}
-        {isLoading && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className={`h-[200px] rounded-lg ${featuredCell(i, 4 + CASE_STUDIES.length)}`} />)}
-        {data?.items.map((a, i) => <FeaturedCard key={a.id} area={a} index={i} highlight={highlight} cell={featuredCell(i, data.items.length + CASE_STUDIES.length)} />)}
-        {CASE_STUDIES.map((c, i) => {
+        {isLoading && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className={`h-[200px] rounded-lg ${featuredCell(i, 4 + SHOWN_CASE_STUDIES.length)}`} />)}
+        {data?.items.map((a, i) => <FeaturedCard key={a.id} area={a} index={i} highlight={highlight} cell={featuredCell(i, data.items.length + standaloneCaseStudies(data.items).length)} />)}
+        {/* While the investigations load (or if they cannot), every case study keeps its own card. */}
+        {(data ? standaloneCaseStudies(data.items) : SHOWN_CASE_STUDIES).map((c, i) => {
           const live = data?.items.length ?? (isLoading ? 4 : 0);
-          return <CaseStudyCard key={c.id} meta={c} index={live + i} cell={featuredCell(live + i, live + CASE_STUDIES.length)} />;
+          const n = data ? standaloneCaseStudies(data.items).length : SHOWN_CASE_STUDIES.length;
+          return <CaseStudyCard key={c.id} meta={c} index={live + i} cell={featuredCell(live + i, live + n)} />;
         })}
       </div>
     </section>

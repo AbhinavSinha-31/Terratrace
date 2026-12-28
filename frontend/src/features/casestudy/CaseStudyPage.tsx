@@ -5,10 +5,13 @@ import { Badge, Button, IconButton, Skeleton, StateView, Tooltip } from '../../d
 import { startDiscussion } from '../community/compose';
 import { fmtDelta } from '../../lib/format';
 import { useUi } from '../../state/store';
-import { caseStudyAsset, caseStudyMeta, compositeLabel, useCaseStudy, yearSpan, type CaseStudyDoc, type ImageRef } from './data';
+import { caseStudyAsset, caseStudyMeta, compositeLabel, isLandCoverStudy, useCaseStudy, yearSpan, type CaseStudyDoc, type ImageRef } from './data';
+import { LandCoverStudy } from './LandCoverStudy';
 import { CaseStudyMap } from './CaseStudyMap';
 import { TierBadge } from '../shell/TierBadge';
 import { DownloadCard } from './DownloadCard';
+import { UnderReviewNotice } from './UnderReview';
+import { isCaseStudyPublished } from '../../lib/published';
 
 // Number formats match results_summary.md (1 decimal for km² and %, 3 for kappa).
 // The surface heat (land surface temperature / UHI) section was withdrawn in pipeline 1.0.2, pending a weather-normalised method.
@@ -347,11 +350,14 @@ function MethodLimitations({ d }: { d: CaseStudyDoc }) {
 }
 
 // ---------------------------------------------------------------- page
-/** A static case study, full page over the map. Needs no backend: everything comes from its exported files. */
+/** A static case study, full page over the map. Needs no backend: everything comes from its exported files (a city's
+ *  land-cover study only asks the backend for its featured area, to offer "Open the live map"). */
 export function CaseStudyPage() {
   const id = useUi((s) => s.caseStudy);
   const close = useUi((s) => s.closeCaseStudy);
-  const { data, isLoading, isError, refetch } = useCaseStudy(id);
+  // A hidden area's case study (shared/published.json) is never fetched: its files are not in the production build.
+  const hidden = !!id && !isCaseStudyPublished(id);
+  const { data, isLoading, isError, refetch } = useCaseStudy(hidden ? null : id);
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!id) return;
@@ -367,11 +373,13 @@ export function CaseStudyPage() {
           initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
           className="absolute inset-0 z-40 overflow-y-auto bg-base">
           <div className="mx-auto w-full max-w-[1120px] space-y-10 px-4 pb-16 pt-20 sm:px-6">
+            {hidden && <div className="pt-8"><h2 id="case-study-title" className="sr-only">Analysis under review</h2><UnderReviewNotice name={caseStudyMeta(id)?.name ?? null} onBack={close} /></div>}
             {isLoading && <div className="space-y-4" aria-busy="true" aria-label="Loading the case study"><Skeleton className="h-8 w-2/3 rounded-md" /><Skeleton className="h-24 rounded-md" /><Skeleton className="h-64 rounded-md" /></div>}
             {isError && (
               <div className="tt-panel"><StateView kind="service-unavailable" title="Case study unavailable" onRetry={() => refetch()}>The case study's files could not be loaded.</StateView></div>
             )}
-            {data && (
+            {data && isLandCoverStudy(data) && <LandCoverStudy d={data} onClose={close} />}
+            {data && !isLandCoverStudy(data) && (
               <>
                 <Header d={data} onClose={close} />
                 <Headlines d={data} />

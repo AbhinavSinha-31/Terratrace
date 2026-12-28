@@ -2,7 +2,7 @@ import { motion } from 'framer-motion';
 import { BookOpenText, ChevronRight } from 'lucide-react';
 import { useUi } from '../../state/store';
 import { fmtKm2 } from '../../lib/format';
-import { useCaseStudy, yearSpan, type CaseStudyMeta } from './data';
+import { isLandCoverStudy, useCaseStudy, yearSpan, type CaseStudyMeta } from './data';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -53,7 +53,7 @@ export function CaseStudyCard({ meta, index, cell }: { meta: CaseStudyMeta; inde
         {/* Precomputed results: a fixed label instead of a live-analysis status. */}
         <div className="mt-2.5 flex min-w-0 items-center gap-2 border-t border-line pt-2" data-testid="case-study-badge">
           <BookOpenText size={13} className="shrink-0 text-accent" />
-          <span className="t-data min-w-0 text-[12.5px] font-medium leading-tight text-accent">Research case study{years ? ` · ${years}` : ''}</span>
+          <span className="t-data min-w-0 text-[12.5px] font-medium leading-tight text-accent">{data && isLandCoverStudy(data) ? 'Urban case study' : 'Research case study'}{years ? ` · ${years}` : ''}</span>
         </div>
       </div>
     </motion.button>
