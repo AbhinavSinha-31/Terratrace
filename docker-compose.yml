@@ -1,0 +1,53 @@
+# Local development: the TERRATRACE backend in the QGIS image (backend/Dockerfile).
+#
+#   cp .env.docker.example .env.docker      # fill in; .env.docker is git-ignored and docker-ignored
+#   docker compose up --build backend       # → http://127.0.0.1:8002/api/health
+#   docker compose run --rm qgis-check      # qgis_process self-check (JSON)
+#   docker compose run --rm --build test    # the QGIS container tests, inside the image
+#
+# Port 8002 on loopback only: 8001 / 5173 are the run-dev.ps1 servers. To point the Vite dev server at this container:
+#   $env:TT_API_PROXY = "http://127.0.0.1:8002"; npm run dev
+#
+# Secrets come ONLY from environment variables (from .env.docker, or the shell). Nothing secret is written here or baked
+# into the image; Earth Engine uses a service-account key passed as JSON text in EE_SERVICE_ACCOUNT_JSON.
+# Needs Docker Compose v2.24+ (env_file with "required").
+name: terratrace
+
+x-backend: &backend
+  image: terratrace-backend-qgis:dev
+  env_file:
+    - path: .env.docker
+      required: false
+  environment:
+    TT_CACHE_DIR: /data
+    # Off by default here: it starts Earth Engine work for every featured area (noncommercial quota). Override from the
+    # shell: TT_PRECOMPUTE_FEATURED=true docker compose up backend
+    TT_PRECOMPUTE_FEATURED: ${TT_PRECOMPUTE_FEATURED:-false}
+  volumes:
+    - terratrace-cache:/data
+
+services:
+  backend:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime
+    ports:
+      - "127.0.0.1:8002:8000"
+
+  qgis-check:
+    <<: *backend
+    profiles: [tools]
+    command: ["/opt/venv/bin/python", "scripts/qgis_selfcheck.py"]
+
+  test:
+    profiles: [tools]
+    image: terratrace-backend-qgis:test
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: test
+
+volumes:
+  terratrace-cache:

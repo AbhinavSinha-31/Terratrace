@@ -76,3 +76,8 @@ analysis/**/*.npy
 
 # local e2e builds
 .e2e-dist/
+
+# --- Docker local development (docker-compose.yml): secrets live in .env.docker, never committed
+.env.docker
+!.env.docker.example
+secrets/
