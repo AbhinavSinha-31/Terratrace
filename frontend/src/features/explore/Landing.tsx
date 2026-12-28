@@ -18,6 +18,7 @@ import { CaseStudyCard } from '../casestudy/CaseStudyCard';
 import { CASE_STUDIES } from '../casestudy/data';
 import { openFeatured } from './openFeatured';
 import { isCaseStudyPublished } from '../../lib/published';
+import { SiteFooter } from '../shell/SourceLink';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -511,6 +512,7 @@ export function Landing() {
             <div className="relative shrink-0 px-6 pb-4 pt-4 xl:px-10">
               <Featured />
             </div>
+            <SiteFooter className="relative shrink-0 px-6 pb-4 pt-1 lg:pl-10 xl:px-10" />
           </motion.div>
         ) : (
           <motion.div key="explore" className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -616,7 +618,7 @@ function MobileLanding() {
       <div className="scroll-thin pointer-events-auto absolute inset-x-0 bottom-0 max-h-[56vh] overflow-y-auto rounded-t-xl bg-[#07090c]/96 px-4 pb-6 pt-5 shadow-[0_-20px_40px_-10px_rgba(0,0,0,.8),0_0_0_1px_rgba(255,255,255,.06)]">
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/15" />
         {selection && !drawTool ? <SelectionPanel /> : phase === 'intro' ? (
-          <div className="space-y-6"><Hero search={false} /><OverviewStrip /><Featured /><DataSourcesPanel /></div>
+          <div className="space-y-6"><Hero search={false} /><OverviewStrip /><Featured /><DataSourcesPanel /><SiteFooter /></div>
         ) : (
           <div className="space-y-6"><Featured /></div>
         )}
