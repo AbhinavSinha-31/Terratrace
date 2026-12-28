@@ -58,6 +58,8 @@ def uhi_vegetated(lst: dict[str, Any] | None, landcover: dict[str, Any] | None) 
     if not lst or lst.get("status") != "READY":
         return None
     label = "Surface UHI against vegetated land (built − vegetated, water and bare ground excluded)"
+    if lst.get("uhi_withheld"):   # quickscan.withhold_uhi: the area's heat-island figures are under review
+        return {"label": label, "status": "WITHHELD", "reason": lst["uhi_withheld"]}
     per = {c["key"]: c for c in lst.get("per_class") or []}
     built = per.get(BUILT)
     veg = [per[k] for k in VEGETATED if k in per and per[k].get("mean_c") is not None and (per[k].get("area_km2") or 0) > 0]
