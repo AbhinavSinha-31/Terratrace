@@ -25,6 +25,8 @@ RUN grep -v '^pytest' requirements.txt > /tmp/requirements.txt && pip install -r
 # Only what the quick scan imports from the research pipeline (stdlib + earthengine-api).
 COPY analysis/config.toml /srv/analysis/config.toml
 COPY analysis/terratrace_analysis /srv/analysis/terratrace_analysis
+# Limits shared with the frontend (MAX_FOREST_CHANGE_AREA_KM2); read by app/config.py at REPO_DIR/shared.
+COPY shared /srv/shared
 COPY backend/app ./app
 COPY backend/config.toml ./config.toml
 COPY backend/scripts ./scripts

@@ -1,0 +1,429 @@
+{
+ "id": "noida",
+ "kind": "land-cover-case-study",
+ "generated_utc": "2026-11-28T12:33:31+00:00",
+ "method_version": "lulc-2-0cb98b44",
+ "area_id": "noida-urban",
+ "thumbnail_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/10/427/732.jpg",
+ "draft": false,
+ "study": {
+  "name": "Noida and Greater Noida (Gautam Buddh Nagar district)",
+  "short_name": "Noida",
+  "boundary": "Gautam Buddh Nagar district (FAO GAUL 2025 level 2)",
+  "boundary_source": "FAO GAUL 2025 level 2 (code 125907), simplified 10 m",
+  "area_km2": 1420.2,
+  "years": [
+   2014,
+   2016,
+   2018,
+   2020,
+   2022,
+   2025
+  ],
+  "sensors": "Landsat 8",
+  "scale_m": 30,
+  "stats_scale_m": 90,
+  "reference_year": 2021,
+  "classes": [
+   {
+    "key": "water",
+    "name": "Water",
+    "color": "#1f5fbf"
+   },
+   {
+    "key": "built",
+    "name": "Built-up",
+    "color": "#d6336c"
+   },
+   {
+    "key": "trees",
+    "name": "Tree cover",
+    "color": "#1b7a3e"
+   },
+   {
+    "key": "crops",
+    "name": "Cropland",
+    "color": "#e3a600"
+   },
+   {
+    "key": "open",
+    "name": "Open land (grass, shrub, bare)",
+    "color": "#b39a7c"
+   }
+  ]
+ },
+ "intro": [
+  "Gautam Buddh Nagar district — Noida and Greater Noida — lies east of Delhi across the Yamuna, where farmland has been turning into housing, industry and roads.",
+  "This page follows that change with TerraTrace's any-city land-cover maps: one map per offered year from 2014 to 2025, made for this district alone with the same method as the Delhi, Ghaziabad and Gurugram studies."
+ ],
+ "headlines": [
+  {
+   "id": "built",
+   "value": "+44.9 km²",
+   "period": "2014→2025",
+   "title": "Built-up land, net change",
+   "text": "Mapped built-up grew from 306.9 km² (21.7 % of the mapped area) in 2014 to 351.8 km² (24.9 %) in 2025. It did not move steadily between the mapped years (lowest 306.9 km² in 2014, highest 351.8 km² in 2025); see the table by year."
+  },
+  {
+   "id": "crops",
+   "value": "−28.5 km²",
+   "period": "2014→2025",
+   "title": "Cropland, net change",
+   "text": "Mapped cropland shrank from 812.8 km² (57.4 % of the mapped area) in 2014 to 784.3 km² (55.4 %) in 2025. It did not move steadily between the mapped years (lowest 754.7 km² in 2016, highest 843.4 km² in 2018); see the table by year."
+  },
+  {
+   "id": "into-built",
+   "value": "64.7 km²",
+   "period": "2014→2025",
+   "title": "Largest flow into built-up: open land (grass, shrub, bare)",
+   "text": "Gross flows into built-up land among the largest transitions: open land (grass, shrub, bare) 64.7 km²; cropland 42.3 km². Gross flows include mapping differences between the two years; read them with the net figures."
+  },
+  {
+   "id": "agreement",
+   "value": "76.0 %",
+   "period": "2025",
+   "title": "Agreement with ESA WorldCover",
+   "text": "Share of the 2025 map that has the same class as ESA WorldCover 2021; between 72.6 % and 80.5 % across the years. Agreement with another map, not accuracy."
+  }
+ ],
+ "series": [
+  {
+   "year": 2014,
+   "landsat_scenes": 34,
+   "agreement": 0.7439,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 1414.984,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 6.186,
+     "share": 0.0044
+    },
+    {
+     "key": "built",
+     "area_km2": 306.862,
+     "share": 0.2169
+    },
+    {
+     "key": "trees",
+     "area_km2": 51.813,
+     "share": 0.0366
+    },
+    {
+     "key": "crops",
+     "area_km2": 812.817,
+     "share": 0.5744
+    },
+    {
+     "key": "open",
+     "area_km2": 237.305,
+     "share": 0.1677
+    }
+   ],
+   "flags": []
+  },
+  {
+   "year": 2016,
+   "landsat_scenes": 38,
+   "agreement": 0.7256,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 1414.984,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 5.537,
+     "share": 0.0039
+    },
+    {
+     "key": "built",
+     "area_km2": 348.362,
+     "share": 0.2462
+    },
+    {
+     "key": "trees",
+     "area_km2": 63.424,
+     "share": 0.0448
+    },
+    {
+     "key": "crops",
+     "area_km2": 754.732,
+     "share": 0.5334
+    },
+    {
+     "key": "open",
+     "area_km2": 242.929,
+     "share": 0.1717
+    }
+   ],
+   "flags": []
+  },
+  {
+   "year": 2018,
+   "landsat_scenes": 33,
+   "agreement": 0.7825,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 1414.984,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 5.025,
+     "share": 0.0036
+    },
+    {
+     "key": "built",
+     "area_km2": 335.902,
+     "share": 0.2374
+    },
+    {
+     "key": "trees",
+     "area_km2": 64.781,
+     "share": 0.0458
+    },
+    {
+     "key": "crops",
+     "area_km2": 843.392,
+     "share": 0.596
+    },
+    {
+     "key": "open",
+     "area_km2": 165.884,
+     "share": 0.1172
+    }
+   ],
+   "flags": []
+  },
+  {
+   "year": 2020,
+   "landsat_scenes": 37,
+   "agreement": 0.8054,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 1414.984,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 6.605,
+     "share": 0.0047
+    },
+    {
+     "key": "built",
+     "area_km2": 333.971,
+     "share": 0.236
+    },
+    {
+     "key": "trees",
+     "area_km2": 56.969,
+     "share": 0.0403
+    },
+    {
+     "key": "crops",
+     "area_km2": 840.397,
+     "share": 0.5939
+    },
+    {
+     "key": "open",
+     "area_km2": 177.042,
+     "share": 0.1251
+    }
+   ],
+   "flags": []
+  },
+  {
+   "year": 2022,
+   "landsat_scenes": 40,
+   "agreement": 0.7987,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 1414.984,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 7.456,
+     "share": 0.0053
+    },
+    {
+     "key": "built",
+     "area_km2": 343.834,
+     "share": 0.243
+    },
+    {
+     "key": "trees",
+     "area_km2": 61.258,
+     "share": 0.0433
+    },
+    {
+     "key": "crops",
+     "area_km2": 840.991,
+     "share": 0.5943
+    },
+    {
+     "key": "open",
+     "area_km2": 161.445,
+     "share": 0.1141
+    }
+   ],
+   "flags": []
+  },
+  {
+   "year": 2025,
+   "landsat_scenes": 33,
+   "agreement": 0.7599,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 1414.984,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 7.638,
+     "share": 0.0054
+    },
+    {
+     "key": "built",
+     "area_km2": 351.792,
+     "share": 0.2486
+    },
+    {
+     "key": "trees",
+     "area_km2": 80.109,
+     "share": 0.0566
+    },
+    {
+     "key": "crops",
+     "area_km2": 784.33,
+     "share": 0.5543
+    },
+    {
+     "key": "open",
+     "area_km2": 191.114,
+     "share": 0.1351
+    }
+   ],
+   "flags": []
+  }
+ ],
+ "change": {
+  "from_year": 2014,
+  "to_year": 2025,
+  "compared_km2": 1414.984,
+  "changed_km2": 384.295,
+  "changed_share": 0.2716,
+  "classes": [
+   {
+    "key": "water",
+    "name": "Water",
+    "from_km2": 6.186,
+    "to_km2": 7.638,
+    "net_km2": 1.452,
+    "stable_km2": 4.356
+   },
+   {
+    "key": "built",
+    "name": "Built-up",
+    "from_km2": 306.862,
+    "to_km2": 351.792,
+    "net_km2": 44.93,
+    "stable_km2": 235.544
+   },
+   {
+    "key": "trees",
+    "name": "Tree cover",
+    "from_km2": 51.813,
+    "to_km2": 80.109,
+    "net_km2": 28.295,
+    "stable_km2": 29.342
+   },
+   {
+    "key": "crops",
+    "name": "Cropland",
+    "from_km2": 812.817,
+    "to_km2": 784.33,
+    "net_km2": -28.487,
+    "stable_km2": 676.657
+   },
+   {
+    "key": "open",
+    "name": "Open land (grass, shrub, bare)",
+    "from_km2": 237.305,
+    "to_km2": 191.114,
+    "net_km2": -46.191,
+    "stable_km2": 84.79
+   }
+  ],
+  "top": [
+   {
+    "from": "Open land (grass, shrub, bare)",
+    "to": "Cropland",
+    "km2": 76.961
+   },
+   {
+    "from": "Cropland",
+    "to": "Open land (grass, shrub, bare)",
+    "km2": 73.619
+   },
+   {
+    "from": "Open land (grass, shrub, bare)",
+    "to": "Built-up",
+    "km2": 64.747
+   },
+   {
+    "from": "Cropland",
+    "to": "Built-up",
+    "km2": 42.306
+   },
+   {
+    "from": "Built-up",
+    "to": "Open land (grass, shrub, bare)",
+    "km2": 30.233
+   }
+  ]
+ },
+ "caveats": [
+  {
+   "title": "Agreement, not accuracy",
+   "text": "Each map's agreement figure compares it with ESA WorldCover (2021), another satellite map. It says how closely the two maps match, not how correct either is, and for years other than 2021 real change since then also lowers it. Accuracy needs independent ground-truth points, which have not been collected for this area."
+  },
+  {
+   "title": "Net, not gross, land-cover change",
+   "text": "The change table compares two maps made independently. Some pixels change class only because the two maps differ (for example bare harvested fields against cropland), so the gross flows between classes are larger than the real change. The net change per class is the more robust figure, and small transitions (a few km²) are within mapping noise."
+  },
+  {
+   "title": "One sensor, one method, every year",
+   "text": "Every year is mapped from Landsat 8 alone with the same settings, so a difference between years comes from the land, not from a different sensor mix (adding Landsat 9 from late 2021 would give later years more clear observations than earlier ones)."
+  },
+  {
+   "title": "Surface heat is withheld",
+   "text": "The single-season land surface temperature comparison was withdrawn because it depended on that season's weather (May 2025 was Delhi's wettest May on record, India Meteorological Department). A weather-normalised method (Landsat 8 only, 2014–2016 against 2023–2025, built-up minus a rural ring per image date) is under review; no heat-island figure is shown until it is approved."
+  }
+ ],
+ "limitations": [
+  {
+   "title": "Reference labels come from one year.",
+   "text": "Training labels are ESA WorldCover 2021 classes kept only where Dynamic World gives the same class in most of the year's images. Other years are trained on those labels at pixels whose reflectance changed little since 2021, so the areas that changed most are the ones with the fewest labels."
+  },
+  {
+   "title": "Open land is its own class.",
+   "text": "Grass, shrub and bare ground, including cleared plots and construction sites, form one class (Open land). Land being built on can stay in that class for years before it is mapped as Built-up."
+  },
+  {
+   "title": "Small classes are the least certain.",
+   "text": "A class with few reliable labels (often water) is trained on WorldCover-only labels; the quality flags name every such case per year."
+  },
+  {
+   "title": "Administrative boundary.",
+   "text": "The study area is one FAO GAUL 2025 unit, simplified by 10 m. Other boundary sources draw it slightly differently, which changes the totals but not the method."
+  }
+ ],
+ "notes": [
+  {
+   "title": "This page replaces the combined Noida–Ghaziabad case study",
+   "text": "The earlier research case study mapped Gautam Buddh Nagar and Ghaziabad together (research pipeline, 2015 against 2025). Its figures describe the two districts as one area, so none of them are reused or divided up here: every figure on this page comes from land-cover maps made for this district alone. The research study's outputs are kept with the research pipeline."
+  },
+  {
+   "title": "Boundary sources differ for this district",
+   "text": "geoBoundaries draws Gautam Buddh Nagar noticeably smaller than FAO GAUL 2025 does. This study uses GAUL 2025 throughout (GAUL spells it \"Gautambudhnagar\"), like the research pipeline."
+  }
+ ]
+}

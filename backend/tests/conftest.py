@@ -110,5 +110,6 @@ def oversized_aoi():
     from app.services import analysis
     from app.services.geometry import bbox_polygon
     aid, doc = analysis.register_aoi(bbox_polygon(OVERSIZED_BBOX), "Oversized test area")
-    assert 1500 < doc["area_km2"] < 2500
+    from app.config import MAX_FOREST_CHANGE_AREA_KM2
+    assert MAX_FOREST_CHANGE_AREA_KM2 < doc["area_km2"] < 2500
     return aid, doc["area_km2"]

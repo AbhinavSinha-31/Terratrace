@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app import errors
 from app.main import app
+from app.config import MAX_FOREST_CHANGE_AREA_KM2
 from app.services import analysis
 
 client = TestClient(app, raise_server_exceptions=False)
@@ -71,8 +72,8 @@ def test_large_aoi_is_refused_before_any_computation(ee_ready, monkeypatch, over
     env = client.get(f"/api/analysis/{aid}", params={"baseline": 1984, "comparison": 2025}).json()   # ≈ 1,983 km²
     assert called == [], "no Earth Engine work may start for an over-limit AOI"
     assert env["analysisStatus"] == "UNAVAILABLE" and env["reasonCode"] == "analysis_too_large"
-    assert env["reason"].startswith(f"Analysis area exceeds TerraTrace's 1,500 km² limit (selected area: {int(km2 + 0.5):,} km²)")
-    assert env["limits"] == {"selected_area_km2": pytest.approx(km2, abs=0.1), "maximum_area_km2": 1500}
+    assert env["reason"].startswith(f"Analysis area exceeds TerraTrace's {MAX_FOREST_CHANGE_AREA_KM2:,.0f} km² limit (selected area: {int(km2 + 0.5):,} km²)")
+    assert env["limits"] == {"selected_area_km2": pytest.approx(km2, abs=0.1), "maximum_area_km2": MAX_FOREST_CHANGE_AREA_KM2}
     assert env["aoi"]["area_km2"] == pytest.approx(km2, abs=1), "the AOI is never silently reduced"
     assert env["analysis_area"]["subset"] is False, "a drawn AOI is analysed as drawn, never cut to fit"
     assert env["window"] == {"baseline_year": 1984, "comparison_year": 2025}, "the window is never silently reduced"

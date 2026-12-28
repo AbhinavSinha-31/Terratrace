@@ -9,7 +9,7 @@
 # (that needs independent ground-truth points: see [lulc.benchmark]).
 [lulc]
 # Area limits for one run (km²). A searched city larger than max_aoi_km2 is refused with a clear message.
-max_aoi_km2 = 3000              # Noida–Ghaziabad is ~2,335 km²; the forest / quick-scan limit (TT_INTERACTIVE_MAX_KM2) is separate
+max_aoi_km2 = 3000              # the forest-change / quick-scan limit (MAX_FOREST_CHANGE_AREA_KM2, shared/limits.json) is separate
 min_aoi_km2 = 1
 scale_m = 30                    # analysis grid (Landsat): the map, its tiles and the training sample
 stats_scale_m = 90              # area statistics, agreement and change tables: area-weighted sums on a 90 m grid (faster)

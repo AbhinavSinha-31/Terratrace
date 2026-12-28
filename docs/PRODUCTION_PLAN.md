@@ -79,7 +79,7 @@ Sources (read 2026-10-25; check prices again before choosing): [Render disks](ht
 | Carbon | ESA CCI above-ground biomass × 0.47 (t C/ha) | Unchanged; now shown beside land cover in the Land tab | Built |
 
 When 5-B is done, quick-scan land cover and LST are retired: backend paths, chat facts and validator rules, and tests.
-The forest-change area limit (`TT_INTERACTIVE_MAX_KM2`, 1,500 km²) stays as it is.
+The forest-change area limit (1,500 km²) stays as it is; since 2026-11-28 it is one shared constant, `MAX_FOREST_CHANGE_AREA_KM2` in `shared/limits.json`, read by the backend and the frontend (no `TT_INTERACTIVE_MAX_KM2` override).
 
 ## 4. Decisions (made 2026-11-24)
 
