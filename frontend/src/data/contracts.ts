@@ -61,6 +61,20 @@ export interface StudyArea {
   custom?: boolean;
   /** Featured only: the standard window moved inward to MEASURED analysable years (absent offline). */
   default_window?: [number, number];
+  /**
+   * Featured only: a defined subset that is analysed instead of the whole region (e.g. the central ~1,000 km² of a
+   * larger region). The backend (services/analysis.py analysis_target) analyses and limit-checks THIS footprint.
+   */
+  analysis_area?: AnalysisSubset;
+}
+
+/** A featured region's declared analysis footprint (see StudyArea.analysis_area). */
+export interface AnalysisSubset {
+  geometry: AoiGeometry;
+  area_km2: number;
+  area_ha?: number;
+  basis?: string;
+  bbox?: [number, number, number, number];
 }
 
 /** Headline figures of a stored READY result (GET /api/featured/summary) — the result's own values. */

@@ -4,9 +4,9 @@ import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
 import { fmtKm2 } from '../../lib/format';
 
 // Size limits: forest change MAX_FOREST_CHANGE_AREA_KM2 (shared/limits.json), land cover 3,000 km² (/api/lulc-config).
-const state = vi.hoisted(() => ({ area: 2335, analysis: null as unknown, items: [] as { id: string; focus?: 'land' }[] }));
+const state = vi.hoisted(() => ({ area: 2335, subset: undefined as unknown, analysis: null as unknown, items: [] as { id: string; focus?: 'land' }[] }));
 vi.mock('../../data/queries', () => ({
-  useSelectedAoi: () => ({ id: 'aoi-0123456789ab', name: 'Large district', area_km2: state.area }),
+  useSelectedAoi: () => ({ id: 'aoi-0123456789ab', name: 'Large district', area_km2: state.area, analysis_area: state.subset }),
   useCurrentAnalysis: () => state.analysis,
   useSelectedEvent: () => null,
   useStudyAreas: () => ({ data: { items: state.items } }),
@@ -36,7 +36,7 @@ const TOO_LARGE = { status: 'success', data: { status: 'UNAVAILABLE', bundle: nu
   error: { code: 'analysis_too_large', user_message: '…', retryable: false }, aoi: { name: 'Large district' } }, refetch: vi.fn() };
 const IDLE = { status: 'idle', data: undefined, refetch: vi.fn() };
 
-afterEach(() => { cleanup(); useUi.setState({ tab: 'overview' }); state.items = []; });
+afterEach(() => { cleanup(); useUi.setState({ tab: 'overview' }); state.items = []; state.subset = undefined; });
 
 const tabs = () => screen.getAllByRole('tab').map((t) => t.getAttribute('data-tab'));
 
@@ -89,5 +89,30 @@ describe('analysis drawer tabs and area limits', () => {
     render(<DrawerBody />);
     expect(tabs()).toEqual(['overview', 'ask']);
     expect(screen.getByTestId('forest-too-large').textContent).not.toMatch(/Land cover works/);
+  });
+  // Regression (PR #1): featured regions above the limit whose declared analysis_area is within it (Rondônia 1,772.6 →
+  // 999.1 km², Similipal 1,822.5 → 997.7 km²) were shown as "Too large" with no Run button whenever no result was stored.
+  const SQUARE = { type: 'Polygon', coordinates: [[[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1], [0, 0]]] };
+  it.each([['Rondônia', 1772.6, 999.1], ['Similipal', 1822.5, 997.7]])(
+    '%s without a stored result: the analysis footprint is within the limit, so the run is offered', (_name, region, footprint) => {
+      state.area = region; state.subset = { area_km2: footprint, geometry: SQUARE }; state.analysis = IDLE;
+      render(<DrawerBody />);
+      expect(tabs()).toEqual(['overview', 'land', 'ask']);
+      expect(screen.getByTestId('ready-to-analyze')).toBeTruthy();
+      expect(screen.queryByTestId('forest-too-large')).toBeNull();
+    });
+
+  it('a declared analysis footprint above the limit is still refused (the subset never bypasses the limit)', () => {
+    state.area = 2400; state.subset = { area_km2: 1600.4, geometry: SQUARE }; state.analysis = IDLE;
+    render(<DrawerBody />);
+    expect(screen.getByTestId('forest-too-large').textContent).toMatch(/1,600 km²/);   // the analysed footprint is what is named
+    expect(screen.queryByTestId('ready-to-analyze')).toBeNull();
+  });
+
+  it('broken analysis-area metadata falls back to the full region and its limit', () => {
+    state.area = 1822.5; state.subset = { area_km2: '997.7' }; state.analysis = IDLE;
+    render(<DrawerBody />);
+    expect(screen.getByTestId('forest-too-large')).toBeTruthy();
+    expect(screen.queryByTestId('ready-to-analyze')).toBeNull();
   });
 });
