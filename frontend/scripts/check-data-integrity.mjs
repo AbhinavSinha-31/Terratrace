@@ -158,10 +158,25 @@ function checkPublication() {
   check(markers.length >= 10 && leaks.length === 0, `build: no hidden case-study content in ${files.length} built files (${markers.length} text markers)`, leaks.join(', '));
 }
 
+/**
+ * Model-call guard, installed on EVERY browser context: a chat request (/api/ask, /api/ask/stream, the obsolete
+ * /api/chat) or any direct request to a Gemini / Google AI endpoint is aborted and recorded. Only the chat fixture
+ * part answers chat requests itself (its routes are registered later, so they take precedence). One recorded
+ * request = a failure: the suite must never make the backend call the real model.
+ */
+const MODEL_HOSTS = /(^|\.)(generativelanguage|aiplatform)\.googleapis\.com$|(^|\.)ai\.google\.dev$/;
+const modelAttempts = [];
+async function guardedContext(opts) {
+  const c = await browser.newContext(opts);
+  await c.route((url) => MODEL_HOSTS.test(url.hostname), (r) => { modelAttempts.push(`external ${r.request().url()}`); return r.abort('blockedbyclient'); });
+  await c.route(/\/api\/(ask|chat)(\/stream)?(\?|$)/, (r) => { modelAttempts.push(`backend ${r.request().method()} ${new URL(r.request().url()).pathname}`); return r.abort('blockedbyclient'); });
+  return c;
+}
+
 const browser = await chromium.launch({ channel, headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 
 async function run(label, { offline }) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await guardedContext({ viewport: { width: 1440, height: 900 } });
   if (offline) await ctx.route('**/api/**', (r) => r.abort('connectionrefused'));
   const page = await ctx.newPage();
   const errors = [];
@@ -625,7 +640,7 @@ async function run(label, { offline }) {
 // the answer checks themselves are tested in backend/tests/test_chat_*.py.
 async function runChat() {
   const label = 'chat';
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await guardedContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -670,16 +685,17 @@ async function runChat() {
   // Analysis view: an Ask tab (or an inline chat when there is no READY result) bound to the area.
   await page.evaluate(() => { window.location.hash = '#/analysis/hasdeo-arand'; });
   await page.waitForFunction(() => window.__ttUi.getState().investigation.study?.id === 'hasdeo-arand', null, { timeout: 30000 });
-  await page.waitForTimeout(2500);
   const askTab = page.getByRole('tab', { name: 'Ask' });
-  if (await askTab.count()) await askTab.click();
+  await askTab.waitFor({ timeout: 30000 }).catch(() => {});   // the drawer mounts after its chunk loads
+  if (await askTab.count()) { await askTab.scrollIntoViewIfNeeded(); await askTab.click(); }
   const areaPanel = page.locator('[data-testid="chat-panel"][data-thread^="area:hasdeo-arand:"]');
+  await areaPanel.first().waitFor({ timeout: 10000 }).catch(() => {});
   check(await areaPanel.count() === 1, `${label}: analysis view has a chat bound to the selected area and window`);
   await ctx.close();
 
   // The front-page chat button never covers a featured card (desktop, laptop, tablet and phone widths).
   for (const [w, h] of [[1440, 900], [1280, 720], [1024, 768], [390, 844]]) {
-    const lctx = await browser.newContext({ viewport: { width: w, height: h } });
+    const lctx = await guardedContext({ viewport: { width: w, height: h } });
     const lp = await lctx.newPage();
     await lp.goto(`${BASE}#/`, { waitUntil: 'domcontentloaded' });
     await lp.waitForFunction(() => window.__tt?.loaded && document.querySelectorAll('.tt-card').length >= 4, null, { timeout: 45000 });
@@ -697,7 +713,7 @@ async function runChat() {
   }
 
   // Part 2 — fixture replies (rendering only).
-  const fctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const fctx = await guardedContext({ viewport: { width: 1440, height: 900 } });
   const sent = [];
   await fctx.route('**/api/health', async (route) => {
     const res = await route.fetch();
@@ -712,11 +728,18 @@ async function runChat() {
       { id: 'P2', label: 'ESA WorldCover tree cover in 2021, share of land', value: '61.0 %', dataset: 'ESA WorldCover v200', year: '2021', kind: 'reference_context', source: null }] },
     { kind: 'reference', text: 'FIXTURE reference text.', citations: [{ id: 'R3', label: 'Change rule', value: null, dataset: null, year: null, kind: 'method', source: 'docs/METHOD.md §6' }] }] };
   const WITHHELD = { status: 'withheld', reason_code: 'forest_figure_in_general', message: 'Answer withheld: it gave a forest figure that does not come from TerraTrace\'s data.', notice: 'n', segments: [] };
-  // Guard: this part must NEVER reach the real model. The chat moved to /api/ask(/stream) (785dfac); the fixture
-  // below still answers the older /api/chat protocol, so any /api/ask request is refused here and counted.
-  const unmocked = [];
-  await fctx.route('**/api/ask**', (route) => { unmocked.push(route.request().url()); return route.abort('blockedbyclient'); });
-  await fctx.route('**/api/chat', async (route) => {
+  // The chat client streams POST /api/ask/stream (text/event-stream: `stage` events, then one `reply` with the checked
+  // answer; falls back to POST /api/ask on 404/405). Both are answered here from fixtures — never by the backend.
+  const streamed = [];
+  const sse = (events) => events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+  await fctx.route(/\/api\/ask\/stream(\?|$)/, async (route) => {
+    sent.push(JSON.parse(route.request().postData() ?? '{}'));
+    streamed.push(route.request().headers().accept ?? '');
+    const reply = n++ === 0 ? ANSWER : WITHHELD;
+    await route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' },
+      body: sse([['stage', { stage: 'asking' }], ['stage', { stage: 'checking' }], ['reply', reply]]) });
+  });
+  await fctx.route(/\/api\/ask(\?|$)/, async (route) => {   // non-stream fallback; the current client should not need it
     sent.push(JSON.parse(route.request().postData() ?? '{}'));
     await route.fulfill({ json: n++ === 0 ? ANSWER : WITHHELD });
   });
@@ -724,8 +747,6 @@ async function runChat() {
   fp.on('pageerror', (e) => errors.push(e.message));
   await fp.goto(`${BASE}#/`, { waitUntil: 'domcontentloaded' });
   await fp.waitForFunction(() => window.__tt?.loaded, null, { timeout: 45000 });
-  // Reported however the fixture checks below end (they can stop at a timeout).
-  process.on('exit', () => console.log(`${unmocked.length ? 'FAIL' : 'PASS'}  ${label}: fixture part sends no request to the real model  — ${unmocked.length} /api/ask request(s) blocked`));
   // Pop-up -> Ask page with the conversation carried over.
   await fp.getByTestId('chat-launcher').click();
   await fp.getByTestId('chat-popup-input').fill('What did TerraTrace find?');
@@ -733,6 +754,9 @@ async function runChat() {
   const fask = fp.getByTestId('ask-page');
   await fask.waitFor({ timeout: 5000 });
   await fask.getByTestId('chat-reply').first().waitFor({ timeout: 10000 });
+  // Segments are revealed one by one: read the reply once all three are on the page.
+  await fp.waitForFunction(() => document.querySelectorAll('[data-testid="ask-page"] [data-testid="chat-reply"] [data-testid="chat-segment"]').length >= 3, null, { timeout: 10000 }).catch(() => {});
+  check(streamed.length === 1 && /text\/event-stream/.test(streamed[0]), `${label}: the question goes to the streaming chat endpoint (/api/ask/stream)`, JSON.stringify(streamed));
   check(/What did TerraTrace find\?/.test(await fask.getByTestId('chat-user').first().innerText()), `${label}: sending from the pop-up opens the Ask page with the conversation`);
   const reply = await fask.getByTestId('chat-reply').first().innerText();
   check(/AI explanation · general knowledge, not TerraTrace data/i.test(reply), `${label}: general segments are labelled as AI explanation`);
@@ -750,8 +774,10 @@ async function runChat() {
   await fp.keyboard.press('Escape');
   await fp.evaluate(() => { window.location.hash = '#/analysis/hasdeo-arand'; });
   await fp.waitForFunction(() => window.__ttUi.getState().investigation.study?.id === 'hasdeo-arand', null, { timeout: 30000 });
-  await fp.waitForTimeout(2500);
-  if (await fp.getByRole('tab', { name: 'Ask' }).count()) await fp.getByRole('tab', { name: 'Ask' }).click();
+  // The drawer mounts after the Ask page closes; wait for its Ask tab (it can sit past the drawer's edge: scroll to it).
+  const fAskTab = fp.getByRole('tab', { name: 'Ask' });
+  await fAskTab.waitFor({ timeout: 30000 }).catch(() => {});
+  if (await fAskTab.count()) { await fAskTab.scrollIntoViewIfNeeded(); await fAskTab.click(); }
   const areaInput = fp.locator('[data-testid="chat-panel"][data-thread^="area:hasdeo-arand:"] [data-testid="chat-input"]');
   await areaInput.fill('What did TerraTrace measure here?');
   await areaInput.press('Enter');
@@ -763,10 +789,22 @@ async function runChat() {
   await fctx.close();
 }
 
-checkPublication();
-await run('backend', { offline: false });
-await run('ui-preview', { offline: true });
-await runChat();
+const reportModelGuard = () => check(modelAttempts.length === 0, 'model guard: no chat request reached the backend and no Gemini / Google AI endpoint was contacted (only fixtures answered)',
+  `${modelAttempts.length} blocked${modelAttempts.length ? `: ${modelAttempts.slice(0, 3).join(', ')}` : ''}`);
+// TT_SECTIONS=build,backend,ui-preview,chat (default: all) runs only some sections, e.g. the chat checks against
+// another branch's dev server. A partial run says so, so it is never mistaken for the full suite.
+const SECTIONS = new Set((process.env.TT_SECTIONS ?? 'build,backend,ui-preview,chat').split(',').map((x) => x.trim()));
+if (SECTIONS.size < 4) console.log(`\n# PARTIAL RUN — sections: ${[...SECTIONS].join(', ')}`);
+try {
+  if (SECTIONS.has('build')) checkPublication();
+  if (SECTIONS.has('backend')) await run('backend', { offline: false });
+  if (SECTIONS.has('ui-preview')) await run('ui-preview', { offline: true });
+  if (SECTIONS.has('chat')) await runChat();
+} catch (e) {
+  check(false, 'suite ran to the end', String(e?.message ?? e).split('\n')[0]);
+} finally {
+  reportModelGuard();
+}
 await browser.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll integrity checks passed');
 process.exit(failed ? 1 : 0);
