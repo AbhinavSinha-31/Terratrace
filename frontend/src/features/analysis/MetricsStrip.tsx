@@ -115,7 +115,7 @@ function UrbanMetrics({ area }: { area: StudyArea }) {
   const built = classChange(km2(a, 'built'), km2(b, 'built'));
   const crops = classChange(km2(a, 'crops'), km2(b, 'crops'));
   const agree = b?.status === 'READY' && b.agreement?.status === 'READY' ? b.agreement : null;
-  const notStored = b?.status && b.status !== 'READY' ? `No stored ${to} map — open the "Land cover & carbon" tab` : 'Land-cover map not stored';
+  const notStored = b?.status && b.status !== 'READY' ? `No stored ${to} map — open the "Land cover" tab` : 'Land-cover map not stored';
   const card = (testId: string, label: string, value: number | null, unit: string, change: ReturnType<typeof classChange>) => (
     <div className="min-w-[150px] flex-1" data-testid={testId}>
       <Metric label={label} value={value} format={(v) => v.toFixed(1)} unit={unit}
@@ -178,7 +178,7 @@ function NoMetrics({ status }: { status: string }) {
           </div>
           {/* The reason is stated once, in the analysis panel; this bar only names the state. */}
           <div className="mt-1 truncate text-[11.5px] text-ink-3" data-testid="no-metrics-detail">
-            {landReady ? `Land cover ${lulc.year} is ready — open the "Land cover & carbon" tab.` : 'No forest-change figures for this window.'}
+            {landReady ? `Land cover ${lulc.year} is ready — open the "Land cover" tab.` : 'No forest-change figures for this window.'}
           </div>
         </div>
       </div>

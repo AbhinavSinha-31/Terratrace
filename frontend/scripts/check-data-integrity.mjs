@@ -340,6 +340,9 @@ async function run(label, { offline }) {
       check(o.study === id && o.status === 'complete' && o.has && JSON.stringify(o.resYears) === JSON.stringify(w) && analysisRequests.length === n0,
         `${label}: ${id} opens with its stored ${storedOf(id).status} result for ${w.join('→')} (0 analysis requests)`, JSON.stringify({ s: o.status, has: o.has, years: o.resYears }));
       await page.getByRole('tab', { name: /Overview/ }).click().catch(() => {});
+      // Drawer tab row (regression): every tab fits the drawer at 1440 px — none is scrolled out of view.
+      const fit = await page.locator('[data-testid="drawer-tabs"]').evaluate((l) => ({ over: l.scrollWidth - l.clientWidth, tabs: [...l.querySelectorAll('[role="tab"]')].map((t) => t.dataset.tab).join(', ') })).catch(() => null);
+      check(!!fit && fit.over <= 1, `${label}: ${id} drawer tabs fit the drawer (no tab scrolled out of view)`, fit ? `${fit.tabs} · overflow ${fit.over}px` : 'no tab row');
       await checkContext(`${label}: ${id}`);
       continue;   // the "Ready to analyze" / Run flow below needs a study WITHOUT a stored result
     }
@@ -784,7 +787,7 @@ async function runChat() {
   await fp.keyboard.press('Escape');
   await fp.evaluate(() => { window.location.hash = '#/analysis/hasdeo-arand'; });
   await fp.waitForFunction(() => window.__ttUi.getState().investigation.study?.id === 'hasdeo-arand', null, { timeout: 30000 });
-  // The drawer mounts after the Ask page closes; wait for its Ask tab (it can sit past the drawer's edge: scroll to it).
+  // The drawer mounts after the Ask page closes; wait for its Ask tab (scrolling to it is only a safeguard: every tab now fits).
   const fAskTab = fp.getByRole('tab', { name: 'Ask' });
   await fAskTab.waitFor({ timeout: 30000 }).catch(() => {});
   if (await fAskTab.count()) { await fAskTab.scrollIntoViewIfNeeded(); await fAskTab.click(); }

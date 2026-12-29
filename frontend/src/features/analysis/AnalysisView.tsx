@@ -74,13 +74,16 @@ export function DrawerBody() {
             </div>
             {q.data && hasBundle && <div className="flex shrink-0 gap-1.5"><ScanActions result={q.data} /></div>}
           </div>
-          <div className="no-scrollbar -mx-1 mt-3 flex gap-1 overflow-x-auto px-1" role="tablist" data-testid="drawer-tabs">
+          {/* Every tab fits the drawer (300–364 px inside): the land tab shows "Land cover" (its accessible name keeps
+              "Land cover & carbon"), and below 356 px (content width) the icons collapse — no tab is ever scrolled out of view. */}
+          <div className="no-scrollbar @container -mx-1 mt-3 flex gap-0.5 overflow-x-auto px-1" role="tablist" data-testid="drawer-tabs">
             {tabs.map(([k, label, Icon]) => (
               <button key={k} role="tab" aria-selected={shown === k} onClick={() => setTab(k)} data-tab={k}
-                className={`tt-press relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 text-[12.5px] font-medium ${shown === k ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
-                <Icon size={13} />{label}
+                aria-label={k === 'land' ? label : undefined}
+                className={`tt-press relative flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap px-1.5 text-[12.5px] font-medium ${shown === k ? 'text-ink' : 'text-ink-3 hover:text-ink-2'}`}>
+                <Icon size={13} className="hidden @[356px]:block" />{k === 'land' ? 'Land cover' : label}
                 {k === 'events' && count !== undefined && <span className="t-data rounded-xs bg-white/10 px-1.5 text-[10px] text-ink-2">{count}</span>}
-                {shown === k && <motion.span layoutId="drawer-tab" className="absolute inset-x-2 -bottom-px h-[2px] rounded-full bg-accent" />}
+                {shown === k && <motion.span layoutId="drawer-tab" className="absolute inset-x-1.5 -bottom-px h-[2px] rounded-full bg-accent" />}
               </button>
             ))}
           </div>
