@@ -85,7 +85,7 @@ function StatusPill() {
           data-testid="data-status"
           data-state={badge}
           aria-label={`Service status: ${b.label}`}
-          className="tt-press flex h-9 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md bg-white/[0.03] px-3 text-[11px] font-medium uppercase tracking-[0.12em] text-ink shadow-[0_0_0_1px_rgba(255,255,255,0.1)] hover:bg-hover"
+          className="tt-press flex h-9 shrink-0 items-center gap-2.5 whitespace-nowrap rounded-md bg-white/[0.03] px-3 text-[12px] font-medium text-ink shadow-[0_0_0_1px_rgba(255,255,255,0.1)] hover:bg-hover"
         >
           <span className="relative flex h-2 w-2">
             {badge !== 'offline' && <span className={`absolute inset-0 rounded-full ${b.dot} ${badge === 'online' ? 'animate-blink' : 'animate-pulse'}`} />}

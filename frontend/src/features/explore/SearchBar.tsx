@@ -7,22 +7,32 @@ import type { SearchResult } from '../../data/contracts';
 import { useStudyAreas } from '../../data/queries';
 import { selectCandidate, useUi } from '../../state/store';
 import { useMapRegistry } from '../map/registry';
-import { bboxAreaKm2, bboxPolygon, squareAround } from '../../lib/geo';
+import { bboxAreaKm2, bboxPolygon, geometryAreaKm2, squareAround } from '../../lib/geo';
 import { Tooltip } from '../../design';
+import { openStudyAreaById } from './openFeatured';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
 
 /**
- * A searched region is selected as-is only up to the backend's interactive analysis limit
- * (TT_INTERACTIVE_MAX_KM2, default 1,500 km²); larger regions get a sample square at their centre,
+ * A searched region is selected as-is only up to the forest-change analysis limit
+ * (MAX_FOREST_CHANGE_AREA_KM2, shared/limits.json); larger regions get a sample square at their centre,
  * so a search never selects an area that cannot be analysed. Navigation is never limited.
  */
-const MAX_DIRECT_KM2 = 1500;
+const MAX_DIRECT_KM2 = MAX_FOREST_CHANGE_AREA_KM2;
+/** Largest searched outline selected as-is: the land-cover limit (backend/config.toml [lulc] max_aoi_km2). */
+const MAX_BOUNDARY_KM2 = 3000;
 
 export function selectSearchResult(r: SearchResult) {
   const ui = useUi.getState();
-  if (r.kind === 'featured' && r.study_area_id) return ui.openAnalysis(r.study_area_id, { name: r.name });
+  if (r.kind === 'featured' && r.study_area_id) return openStudyAreaById(r.study_area_id, r.name);
   ui.setPhase('explore');
   if (r.bbox) ui.requestCamera({ kind: 'bbox', bbox: r.bbox });
   else ui.requestCamera({ kind: 'point', point: r.center });
+  // A place with an OpenStreetMap outline (a city, district…) is selected by that outline when it fits the land-cover
+  // limit, so the whole city can be mapped; the backend still checks every limit and says why when one is exceeded.
+  if (r.boundary && geometryAreaKm2(r.boundary) <= MAX_BOUNDARY_KM2) {
+    ui.setSelection({ geometry: r.boundary, source: 'search', name: r.name, point: r.center });
+    return;
+  }
   // A region small enough is selected as-is; large regions get a 20 km sample square at their centre.
   const small = r.bbox && bboxAreaKm2(r.bbox) <= MAX_DIRECT_KM2 && r.kind !== 'coordinates';
   ui.setSelection({
@@ -65,6 +75,16 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const drawBtn = useRef<HTMLDivElement>(null);
+  // The placeholder follows the bar's own width (not the viewport): a narrow bar (phones) gets the shortest wording,
+  // so it is never clipped. The accessible name always carries the full description.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 420));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const featured = useStudyAreas().data;
   const drawTool = useUi((s) => s.drawTool);
   const selection = useUi(selectCandidate);
@@ -170,13 +190,14 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
           else if (e.key === 'Enter') { e.preventDefault(); void submit(); }
           else if (e.key === 'Escape') { setOpen(false); input.current?.blur(); }
         }}
-        placeholder="Search a place, city, forest or coordinates"
-        aria-label="Search Earth"
+        // Short enough to read in full beside Draw Area (the hero column is ~520 px); the full scope is in the label.
+        placeholder={narrow ? 'Search places' : 'Search places or coordinates'}
+        aria-label="Search Earth: a place, city, forest or coordinates"
         role="combobox"
         aria-expanded={showList}
         aria-controls="tt-search-list"
         aria-autocomplete="list"
-        className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13.5px] text-ink placeholder:text-ink-3 focus:outline-none"
+        className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-[13.5px] text-ink placeholder:text-ink-3 focus:outline-none"
       />
       {loading && <Loader2 size={15} className="mr-1 animate-spin text-ink-3" />}
       {q && !loading && (
@@ -198,7 +219,7 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
           className={`tt-press flex h-10 items-center gap-2 rounded-l-md px-3.5 text-[12.5px] font-medium shadow-[0_0_0_1px_rgba(69,208,196,0.5)] ${drawTool ? 'bg-accent text-[#03201d]' : 'text-accent hover:bg-accent/10'}`}
         >
           <SquareDashed size={16} />
-          <span className="hidden @[520px]:inline">{drawTool ? 'Drawing…' : 'Draw Area'}</span>
+          <span className="hidden @[440px]:inline">{drawTool ? 'Drawing…' : 'Draw Area'}</span>
         </button>
         <button
           aria-label="Drawing options"

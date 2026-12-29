@@ -91,6 +91,17 @@ class EarthEngineError(RuntimeError):
         self.message = message
 
 
+# Earth Engine's per-request memory limit ("User memory limit exceeded."). Raised by the server for one computation;
+# repeating the SAME request fails the same way, so it is never retried as-is (see analyze / measure_imagery).
+MEMORY_LIMIT_MARKERS = ("memory limit exceeded",)
+
+
+def is_memory_limit(e: BaseException) -> bool:
+    """True when an Earth Engine failure is the per-request memory limit (not a timeout, quota or network error)."""
+    text = f"{type(e).__name__}: {e}".lower()
+    return any(m in text for m in MEMORY_LIMIT_MARKERS)
+
+
 def _ee():
     import ee  # imported lazily so the API starts even without earthengine-api configured
 
@@ -299,14 +310,26 @@ def layer_key(analysis_id: str, kind: str, year: int, baseline: int | None = Non
     return (analysis_id, f"{kind}:{baseline}" if kind in TWO_YEAR_KINDS else kind, year)
 
 
-def evaluate_concurrently(groups: dict[str, Any], workers: int) -> dict[str, Any]:
+def evaluate_concurrently(groups: dict[str, Any], workers: int, before_each: Any = None) -> dict[str, Any]:
     """Evaluate {name: ee.ComputedObject} as one Earth Engine request per entry, `workers` at a time.
 
     Earth Engine parallelises a single request across the tiles of its region; a small AOI is one or
     two tiles, so a combined request computes every yearly composite on the same worker(s) in sequence.
     Sending the same expressions as separate requests lets them run concurrently. Values are identical:
     each entry is exactly the reduction the combined request would have performed.
+
+    workers <= 1: the requests run one after another, and `before_each(name)` (e.g. a deadline check that raises)
+    runs before each one — the memory fallback uses this so it never starts a request after the job deadline.
     """
+    if workers <= 1:
+        out = {}
+        for k, v in groups.items():
+            if before_each is not None:
+                before_each(k)
+            out[k] = v.getInfo()
+        return out
+    if before_each is not None:
+        before_each("concurrent batch")
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = {k: pool.submit(v.getInfo) for k, v in groups.items()}
         return {k: f.result() for k, f in futures.items()}
@@ -543,15 +566,31 @@ class EarthEngineProvider:
             if deadline is not None and time.monotonic() > deadline:
                 raise EarthEngineError("analysis_timeout", "deadline passed before imagery coverage")
             area = ee.Image.pixelArea().divide(1e4)
-            bands = [area.rename("aoi")]
+            per_year: dict[int, list[Any]] = {}
             for y in with_scenes:
                 comp = self._composite(geom, y)[0]
-                bands.append(comp.select("valid").multiply(area).rename(f"valid_{y}"))
+                per_year[y] = [comp.select("valid").multiply(area).rename(f"valid_{y}")]
                 if sc.era_of(y) == "modern":   # the analysis' seasonal rule, measured in the same request
-                    bands += [comp.select(f"obs_q{q}").multiply(area).rename(f"season{q}_{y}") for q in range(1, 5)]
-            img = ee.Image.cat(bands)
-            with tm("imagery_coverage [getInfo #2]"):
-                coverage = img.reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE).getInfo()
+                    per_year[y] += [comp.select(f"obs_q{q}").multiply(area).rename(f"season{q}_{y}") for q in range(1, 5)]
+
+            def reduce(bands: list[Any]) -> dict[str, Any]:
+                return ee.Image.cat(bands).reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE).getInfo()
+
+            try:
+                with tm("imagery_coverage [getInfo #2]"):
+                    coverage = reduce([area.rename("aoi")] + [b for y in with_scenes for b in per_year[y]])
+            except Exception as e:  # noqa: BLE001 — only the memory limit is handled; anything else propagates
+                if not is_memory_limit(e):
+                    raise
+                # ONE fallback: the same bands, reducer, scale, geometry and tile scale, one request per year (in order,
+                # stopping at the deadline). A memory error here propagates — there is no further retry.
+                log.warning("[EE] imagery coverage exceeded Earth Engine's memory limit; measuring %d year(s) one at a time", len(with_scenes))
+                coverage = {}
+                for i, y in enumerate(with_scenes):
+                    if deadline is not None and time.monotonic() > deadline:
+                        raise EarthEngineError("analysis_timeout", "deadline passed during the per-year imagery coverage fallback") from None
+                    with tm(f"imagery_coverage {y} [per-year fallback]"):
+                        coverage.update(reduce(([area.rename("aoi")] if i == 0 else []) + per_year[y]))
         tm.total("measured")
         return {"counts": counts, "coverage": coverage}
 
@@ -795,6 +834,10 @@ class EarthEngineProvider:
         # decision (unobserved pixels are masked per pixel), so results for years that fail it are simply unused.
         # Transitions that only exist when a year fails (e.g. 2019→2021) are computed by a small follow-up request.
         merged = workers <= 1 and not diag
+        # per_year: one request per year — concurrently when EE_PARALLEL_REQUESTS > 1, or one at a time as the single
+        # fallback when the merged request exceeds Earth Engine's memory limit. Same bands, reducers, scale, geometry.
+        per_year = workers > 1
+        memory_fallback = False
         spec: dict[str, Any] = {}
         if merged:
             spec_rows = [{"year": y, "era": sc.era_of(y), "passes_quality": True} for y in years]
@@ -811,18 +854,29 @@ class EarthEngineProvider:
                     spec_bands += pair_bands(pr[0], pr[1], f"{pr[0]}_{pr[1]}")
                     spec_pairs.add(pr)
             spec_means = [comps[y].select(["ndvi", "nbr"], [f"ndvi_{y}", f"nbr_{y}"]).updateMask(comps[y].select("valid")) for y in years]
-            with tm("coverage+observation_medians+forest_stats+transitions+means [getInfo #2, 1 request]"):
-                spec = ee.Dictionary({
-                    "sums": ee.Image.cat([cov_img] + spec_bands).reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
-                    "med": ee.Image.cat(med_bands).reduceRegion(ee.Reducer.median(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
-                    "means": ee.Image.cat(spec_means).reduceRegion(ee.Reducer.mean(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
-                }).getInfo()
-            stage1 = {"cov": spec["sums"], "med": spec["med"]}
-        elif "no_coverage" in diag:   # DIAGNOSTIC: skip request #2; every year with scenes is treated as analysable
+            try:
+                with tm("coverage+observation_medians+forest_stats+transitions+means [getInfo #2, 1 request]"):
+                    spec = ee.Dictionary({
+                        "sums": ee.Image.cat([cov_img] + spec_bands).reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
+                        "med": ee.Image.cat(med_bands).reduceRegion(ee.Reducer.median(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
+                        "means": ee.Image.cat(spec_means).reduceRegion(ee.Reducer.mean(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
+                    }).getInfo()
+                stage1 = {"cov": spec["sums"], "med": spec["med"]}
+            except Exception as e:  # noqa: BLE001 — only the memory limit is handled; anything else propagates
+                if not is_memory_limit(e):
+                    raise
+                # Exactly ONE fallback, never a loop: the per-year path below (one request per year, in order, with a
+                # deadline check before each). If a per-year request also exceeds the memory limit, that error
+                # propagates and the job ends as ERROR (earth_engine_memory_limit); nothing is cached.
+                log.warning("[%s] merged request exceeded Earth Engine's memory limit; retrying once per year (%d years)", analysis_id, len(years))
+                merged, per_year, memory_fallback = False, True, True
+                check_deadline("per-year memory fallback")
+        if not merged and "no_coverage" in diag:   # DIAGNOSTIC: skip request #2; every year with scenes is treated as analysable
             stage1 = {"cov": {}, "med": {}}
-        else:
-         with tm(f"coverage+observation_medians [getInfo #2, {'1 request' if workers <= 1 else f'{len(years) + 1} concurrent requests'}]"):
-          if workers <= 1:
+        elif not merged:
+         label = "1 request" if not per_year else f"{len(years) + 1} {'sequential (memory fallback)' if memory_fallback else 'concurrent'} requests"
+         with tm(f"coverage+observation_medians [getInfo #2, {label}]"):
+          if not per_year:
             stage1 = ee.Dictionary({
                 "cov": cov_img.reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
                 "med": ee.Image.cat(med_bands).reduceRegion(ee.Reducer.median(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
@@ -837,7 +891,7 @@ class EarthEngineProvider:
                     "cov": ee.Image.cat(cov_bands(y)).reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
                     "med": ee.Image.cat(med_y).reduceRegion(ee.Reducer.median(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
                 })
-            out = evaluate_concurrently(groups, workers)
+            out = evaluate_concurrently(groups, workers, before_each=lambda k: check_deadline(f"coverage {k}"))
             stage1 = {"cov": {**out.pop("aoi")}, "med": {}}
             for g in out.values():
                 stage1["cov"].update(g["cov"])
@@ -944,8 +998,8 @@ class EarthEngineProvider:
         elif "no_yearly_stats" in diag:   # DIAGNOSTIC: skip request #3 (all statistics stay None)
             stage2 = {"sums": {}, "means": {}}
         else:
-         with tm(f"forest_stats+transitions+means [getInfo #3, {'1 request' if workers <= 1 else 'concurrent per-year requests'}]"):
-          if workers <= 1:
+         with tm(f"forest_stats+transitions+means [getInfo #3, {'1 request' if not per_year else 'sequential per-year requests (memory fallback)' if memory_fallback else 'concurrent per-year requests'}]"):
+          if not per_year:
             stage2 = ee.Dictionary({
                 "sums": ee.Image.cat(bands).reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE) if bands else {},
                 "means": ee.Image.cat(means).reduceRegion(ee.Reducer.mean(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE) if means else {},
@@ -969,7 +1023,7 @@ class EarthEngineProvider:
                 if pr:
                     groups[tag] = ee.Dictionary({"sums": ee.Image.cat(pair_bands(pr[0], pr[1], tag)).reduceRegion(ee.Reducer.sum(), geom, ANALYSIS_SCALE, maxPixels=1e10, tileScale=TILE_SCALE),
                                                  "means": ee.Dictionary({})})
-            out = evaluate_concurrently(groups, workers)
+            out = evaluate_concurrently(groups, workers, before_each=lambda k: check_deadline(f"statistics {k}"))
             stage2 = {"sums": {}, "means": {}}
             for g in out.values():
                 stage2["sums"].update(g["sums"])

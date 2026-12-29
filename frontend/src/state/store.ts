@@ -3,6 +3,8 @@ import { useShallow } from 'zustand/react/shallow';
 import type { AnalysisHistory, AnalysisJobStage, AnalysisResult, AoiGeometry, ChangeType, QuickScanLayer, QuickScanSeason, Severity } from '../data/contracts';
 import { newRid } from '../data/client';
 import { DEFAULT_ANALYSIS_WINDOW, DEFAULT_YEARS } from '../lib/time';
+import { resolveCaseStudyId } from '../features/casestudy/redirects';
+import { isPublished } from '../lib/published';
 
 export type View = 'explore' | 'analysis' | 'timemachine';
 export type ExplorePhase = 'intro' | 'explore';
@@ -10,6 +12,8 @@ export type ImageryMode = 'sentinel' | 'hires';
 export type PanelTab = 'overview' | 'events' | 'land' | 'ask';
 export type SheetSnap = 'peek' | 'half' | 'full';
 export type DrawTool = 'rect' | 'polygon' | null;
+/** Land-cover view of one area (see `lulc` in the store). */
+export interface LulcView { aoi: string | null; year: number | null; from: number | null; to: number | null; layer: 'lulc' | 'confidence' | 'change' | null; opacity: number; /** the Classes layer was switched on automatically once */ auto: boolean }
 
 export interface LayerToggles {
   satellite: boolean;
@@ -105,6 +109,10 @@ interface UiState {
   caseStudy: string | null;
   openCaseStudy(id: string): void;
   closeCaseStudy(): void;
+  /** The live map of a featured area hidden in shared/published.json was asked for (#/analysis/<id>, #/timemachine/<id>):
+   *  an "Analysis under review" page is shown over the overview instead, and no request for that area is made. */
+  underReview: { view: Exclude<View, 'explore'>; id: string } | null;
+  closeUnderReview(): void;
   /** The account page (#/profile): sign in, or see and edit your profile. Full page over the map; replaces a case study. */
   profileOpen: boolean;
   openProfile(): void;
@@ -181,6 +189,10 @@ interface UiState {
    *  changes, so a season picked for one area never carries over to another. */
   quickScan: { aoi: string | null; year: number | null; season: QuickScanSeason | null; layer: QuickScanLayer['id'] | null };
   setQuickScan(p: Partial<{ aoi: string | null; year: number | null; season: QuickScanSeason | null; layer: QuickScanLayer['id'] | null }>): void;
+  /** Any-city land cover of ONE area: the map year shown, the earlier year it is compared with (change), the one visible
+   *  land-cover layer (null = none) and its opacity. Reset when the area changes. */
+  lulc: LulcView;
+  setLulc(p: Partial<LulcView>): void;
   setForestOpacity(v: number): void;
   setSelection(s: Selection | null): void;
   setDrawTool(t: DrawTool): void;
@@ -240,13 +252,15 @@ export const useUi = create<UiState>((set, get) => ({
   view: 'explore',
   phase: 'intro',
   caseStudy: null,
-  openCaseStudy: (id) => set({ caseStudy: id, page: null }),
+  openCaseStudy: (id) => set({ caseStudy: resolveCaseStudyId(id), page: null, underReview: null }),
   closeCaseStudy: () => set({ caseStudy: null }),
+  underReview: null,
+  closeUnderReview: () => set({ underReview: null }),
   profileOpen: false,
-  openProfile: () => set({ profileOpen: true, caseStudy: null, page: null }),
+  openProfile: () => set({ profileOpen: true, caseStudy: null, page: null, underReview: null }),
   closeProfile: () => set({ profileOpen: false }),
   page: null,
-  openPage: (page) => set({ page, profileOpen: false, caseStudy: null }),
+  openPage: (page) => set({ page, profileOpen: false, caseStudy: null, underReview: null }),
   closePage: () => set({ page: null }),
   investigation: EMPTY_INVESTIGATION,
   years: DEFAULT_YEARS,
@@ -282,9 +296,16 @@ export const useUi = create<UiState>((set, get) => ({
   setPhase: (p) => set({ phase: p }),
   openAnalysis: (id, opts) => {
     const view = opts?.view ?? 'analysis';
+    if (!isPublished(id)) {
+      // A hidden area never becomes the investigation, so nothing asks the backend about it.
+      get().goExplore('intro');
+      set({ underReview: { view: view === 'explore' ? 'analysis' : view, id }, caseStudy: null, page: null, profileOpen: false });
+      return;
+    }
     const w = opts?.window ?? ANALYSIS_WINDOW;
     set({
       view,
+      underReview: null,
       investigation: {
         study: { id, name: opts?.name },
         aoi: opts?.geometry ? { geometry: opts.geometry, source: 'study', name: opts?.name } : null,
@@ -316,6 +337,7 @@ export const useUi = create<UiState>((set, get) => ({
     set((s) => ({
       view: 'explore',
       phase: phase ?? s.phase,
+      underReview: null,
       // Leaving a study ends that investigation; an unregistered candidate AOI (drawn/searched) is kept.
       investigation: s.investigation.study ? { ...EMPTY_INVESTIGATION } : s.investigation,
       compare: false,
@@ -427,6 +449,8 @@ export const useUi = create<UiState>((set, get) => ({
   setContextLayer: (id, on) => set((s) => ({ contextLayers: { ...s.contextLayers, [id]: on } })),
   quickScan: { aoi: null, year: null, season: null, layer: null },
   setQuickScan: (p) => set((s) => ({ quickScan: { ...s.quickScan, ...p } })),
+  lulc: { aoi: null, year: null, from: null, to: null, layer: null, opacity: 0.8, auto: false },
+  setLulc: (p) => set((s) => ({ lulc: { ...s.lulc, ...p } })),
   setForestOpacity: (v) => set((s) => ({ layers: { ...s.layers, forestOpacity: v } })),
   // Candidate AOI (drawn / searched / clicked) while no study is open. A new AOI resets the analysis.
   setSelection: (sel) => set((s) => ({

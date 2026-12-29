@@ -37,6 +37,7 @@ _RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("POST", re.compile(r"^/api/(?:chat|ask)(?:/stream)?$"), "chat"),   # /api/ask = /api/chat; streaming shares the limit
     ("POST", re.compile(r"^/api/quickscan/[^/]+$"), "quickscan"),   # starts one Earth Engine request
     ("POST", re.compile(r"^/api/carbon/[^/]+$"), "quickscan"),      # carbon series: one Earth Engine request too
+    ("POST", re.compile(r"^/api/lulc/[^/]+(/change)?$"), "quickscan"),   # land-cover map / change: Earth Engine jobs
 ]
 
 

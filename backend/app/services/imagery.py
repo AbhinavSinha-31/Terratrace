@@ -30,7 +30,7 @@ from typing import Any
 
 from ..config import settings
 from ..errors import public_error
-from ..providers.earth_engine.provider import EarthEngineError, provider as ee_provider, split_available
+from ..providers.earth_engine.provider import EarthEngineError, is_memory_limit, provider as ee_provider, split_available
 from . import science as sc
 from ..lru import LRUDict
 from .analysis import _service_unavailable, analysis_target, aoi_doc
@@ -250,8 +250,12 @@ async def _measure(aid: str, aoi: dict[str, Any], years: list[int], key: str) ->
         if e.code == "analysis_timeout":
             raise ImageryError(504, "analysis_timeout", "Checking imagery availability exceeded the available computation window.") from None
         raise ImageryError(502, "imagery_check_failed") from None
-    except Exception:  # noqa: BLE001 — Earth Engine / transport errors; detail stays in the log
+    except Exception as e:  # noqa: BLE001 — Earth Engine / transport errors; detail stays in the log
         log.exception("Imagery availability failed for %s", aid)
+        if is_memory_limit(e):   # also after the provider's per-year fallback: said honestly, not as a generic failure
+            raise ImageryError(502, "earth_engine_memory_limit",
+                               "Imagery availability could not be measured: Google Earth Engine ran out of memory for this area, "
+                               "even one year at a time.", False) from None
         raise ImageryError(502, "imagery_check_failed") from None
     doc = build(raw)
     _save(key, doc)

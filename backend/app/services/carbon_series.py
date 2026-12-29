@@ -114,14 +114,25 @@ def status(aid: str) -> dict[str, Any]:
     return {"aoi_id": aid, "status": "NOT_RUN"}
 
 
+def max_km2() -> float:
+    from .. import method_config as MC   # noqa: PLC0415
+    return float(MC.lulc()["max_aoi_km2"])
+
+
 def start(aid: str) -> dict[str, Any]:
     aoi = analysis.aoi_doc(aid)
     if stored(aid) is not None:
         return stored(aid)
     target = analysis.analysis_target(aoi)
-    if (target.get("area_km2") or 0) > settings.interactive_max_km2:
+    # One request at ESA CCI's 100 m: affordable up to the land-cover limit (backend/config.toml [lulc] max_aoi_km2),
+    # not only the forest-change limit.
+    limit = max_km2()
+    if (target.get("area_km2") or 0) > limit:
         return {"aoi_id": aid, "status": "UNAVAILABLE", "retryable": False,
-                "reason": f"Limited to {settings.interactive_max_km2:,.0f} km²; this area is {target['area_km2']:,.0f} km²."}
+                "reason": f"Carbon estimates are limited to {limit:,.0f} km²; this area is {target['area_km2']:,.0f} km²."}
+    from . import lulc   # noqa: PLC0415 — one Earth Engine job at a time across land cover, quick scan and carbon
+    if any(not f.done() for f in _running.values()) or lulc.busy():
+        return {"aoi_id": aid, "status": "UNAVAILABLE", "retryable": True, "reason_code": "ee_busy", "reason": lulc.BUSY_MESSAGE}
     if not P.provider.credentials_configured():
         return {"aoi_id": aid, "status": "UNAVAILABLE", "retryable": False,
                 "reason": "Google Earth Engine is not configured on this server."}

@@ -2,6 +2,7 @@ import { useHealth } from '../../data/queries';
 import { useUi } from '../../state/store';
 import { Kbd, Modal, TerratraceLogo, TerratraceMark } from '../../design';
 import { ERAS } from '../../lib/time';
+import { SourceLink } from './SourceLink';
 
 const FOREST_STEPS = [
   'Cloud-masked annual composites (Cloud Score+, Landsat QA)',
@@ -112,6 +113,14 @@ export function AboutModal() {
           <h3 className="t-label mb-3 text-ink-3">Privacy</h3>
           <p className="max-w-[66ch] text-[12.5px] leading-relaxed text-ink-2">
             The Ask TerraTrace chat uses Google Gemini&apos;s free tier; Google may use what you type to improve its products, and human reviewers may read it. Don&apos;t enter personal information. AI explanations can be wrong.
+          </p>
+        </section>
+
+        <section data-testid="about-source">
+          <h3 className="t-label mb-3 text-ink-3">Source code</h3>
+          <p className="max-w-[66ch] text-[12.5px] leading-relaxed text-ink-2">
+            TerraTrace&apos;s code, method notes and audits are public.{' '}
+            <SourceLink label="View the source on GitHub" className="!text-accent hover:!text-ink" testId="about-github-link" />
           </p>
         </section>
 

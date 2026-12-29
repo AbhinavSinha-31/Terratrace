@@ -1,16 +1,20 @@
-import { Activity, BookOpenText, ScanSearch } from 'lucide-react';
+import { Activity, BookOpenText, Building2, ScanSearch } from 'lucide-react';
 import { Badge, Tooltip } from '../../design';
 
 /**
  * The three kinds of results TerraTrace shows (docs/QUICKSCAN_PLAN.md), labelled wherever their numbers appear so a
  * reader always knows how much weight a figure can carry.
  */
-export type Tier = 'research' | 'live' | 'quick';
+export type Tier = 'research' | 'urban' | 'live' | 'quick';
 
 const TIERS = {
   research: {
     label: 'Research case study', tone: 'forest', Icon: BookOpenText,
     hint: 'Custom Random Forest classification and a reviewed research pipeline, with a PDF report. Accuracy is reported as agreement with reference labels.',
+  },
+  urban: {
+    label: 'Urban case study', tone: 'accent', Icon: Building2,
+    hint: "TerraTrace's any-city land-cover maps (Landsat 8, a Random Forest trained for this area on labels where two global maps agree), computed and stored for this area alone. Reported as agreement with reference maps, not accuracy.",
   },
   live: {
     label: 'Published analysis', tone: 'accent', Icon: Activity,

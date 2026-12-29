@@ -1,0 +1,8 @@
+{
+ "_about": "Whether each featured area is shown on the site. false = hidden: its cards, search result and live map are removed, its routes show 'Analysis under review', the API answers 404 for it, and the production build leaves out its case-study files (they stay in analysis/outputs/city-case-studies). An area not listed here is published. Read by the backend (app/providers/registry.py), the frontend (src/lib/published.ts) and the build (frontend/vite.config.ts). To publish an area again, change its false to true.",
+ "areas": {
+  "delhi-urban": false,
+  "noida-urban": true,
+  "ghaziabad-urban": false
+ }
+}

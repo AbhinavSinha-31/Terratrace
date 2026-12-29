@@ -19,6 +19,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
+from app.config import MAX_FOREST_CHANGE_AREA_KM2  # noqa: E402
 from app.providers.earth_engine.provider import EarthEngineError  # noqa: E402
 from app.services import analysis  # noqa: E402
 from app.services.geometry import bbox_polygon  # noqa: E402
@@ -372,10 +373,10 @@ def test_oversized_area_is_too_large_even_with_a_stored_result(monkeypatch, over
     final, seen = poll(client.post("/api/analysis-jobs", json={"aoi_id": aid, "baseline": 2018, "comparison": 2025}).json()["job_id"])
     env = final["result"]
     assert final["status"] == "UNAVAILABLE" and env["reasonCode"] == "analysis_too_large" and env["error"]["retryable"] is False
-    assert env["limits"]["maximum_area_km2"] == 1500 and env["limits"]["selected_area_km2"] > 1500
-    assert "exceeds TerraTrace's 1,500 km² limit" in env["reason"] and not env.get("summary")
+    assert env["limits"]["maximum_area_km2"] == MAX_FOREST_CHANGE_AREA_KM2 and env["limits"]["selected_area_km2"] > MAX_FOREST_CHANGE_AREA_KM2
+    assert f"exceeds TerraTrace's {MAX_FOREST_CHANGE_AREA_KM2:,.0f} km² limit" in env["reason"] and not env.get("summary")
     st = client.get(f"/api/analysis-status/{aid}", params={"baseline": 2018, "comparison": 2025}).json()
-    assert st["status"] == "UNAVAILABLE" and st["reasonCode"] == "analysis_too_large" and st["selected_area_km2"] > 1500
+    assert st["status"] == "UNAVAILABLE" and st["reasonCode"] == "analysis_too_large" and st["selected_area_km2"] > MAX_FOREST_CHANGE_AREA_KM2
     h = client.get(f"/api/analysis/{aid}/history", params={"baseline": 2018, "comparison": 2025})
     assert h.status_code == 422 and h.json()["detail"]["code"] == "analysis_too_large"
 

@@ -9,9 +9,10 @@
 import type {
   AnalysisEnvelope, AnalysisResult, AreaContext, AoiGeometry, AoiPreview, Basemaps, Explanation, ExplanationFacts,
   AnalysisHistory, AnalysisJob, ChatReply, ChatStage, ChatTurn, FeaturedSummaryItem, ImageryAvailability, ImageryDecision, LayerCatalog, StudyArea, SearchResult, StudyAreaIndex, SystemHealth,
-  QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer,
+  QuickScan, QuickScanSeason, QuickScanCompare, CarbonSeries, OverlayLayer, LulcConfig, LulcMap, LulcChange, LulcSeries,
 } from './contracts';
 import { geometryAreaKm2, geometryBbox, geometryCentroid } from '../lib/geo';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../lib/limits';
 
 // Same-origin "/api" in dev (Vite proxy) and single-port mode; the backend's public URL + "/api" when the frontend is
 // hosted separately (e.g. VITE_API_BASE=https://api.example.com/api). A public URL only — never a credential.
@@ -170,7 +171,7 @@ export const client = {
         analysis: { status: 'offline', detail: 'Analysis unavailable' },
         explainer: { status: 'offline', detail: 'Unavailable' },
         geocoder: { status: 'offline', detail: 'Offline gazetteer' },
-        limits: { max_aoi_km2: 2500, min_aoi_km2: 0.5 },
+        limits: { max_aoi_km2: 2500, min_aoi_km2: 0.5, interactive_max_km2: MAX_FOREST_CHANGE_AREA_KM2 },
       };
     }
   },
@@ -261,6 +262,26 @@ export const client = {
   quickScanCompare(id: string, from: number, to: number, season: QuickScanSeason | null): Promise<QuickScanCompare> {
     const q = new URLSearchParams({ from: String(from), to: String(to), ...(season ? { season } : {}) });
     return request<QuickScanCompare>(`${API}/quickscan/${encodeURIComponent(id)}/compare?${q}`, { timeoutMs: 15000 });
+  },
+
+  /** Land-cover method (classes, years, limits, agreement wording). */
+  lulcConfig(): Promise<LulcConfig> {
+    return request<LulcConfig>(`${API}/lulc-config`, { timeoutMs: 15000 });
+  },
+
+  /** Any-city land-cover map of an area and year — GET never starts Earth Engine work; run = POST (background job). */
+  lulc(id: string, year: number, run = false): Promise<LulcMap> {
+    return request<LulcMap>(`${API}/lulc/${encodeURIComponent(id)}?year=${year}`, run ? { method: 'POST', timeoutMs: 30000 } : { timeoutMs: 15000 });
+  },
+
+  /** Class areas and scene counts of every offered year's stored land-cover map (read-only). */
+  lulcSeries(id: string): Promise<LulcSeries> {
+    return request<LulcSeries>(`${API}/lulc/${encodeURIComponent(id)}/series`, { timeoutMs: 15000 });
+  },
+
+  /** Class transitions between two stored land-cover maps — GET never computes; run = POST. */
+  lulcChange(id: string, from: number, to: number, run = false): Promise<LulcChange> {
+    return request<LulcChange>(`${API}/lulc/${encodeURIComponent(id)}/change?from=${from}&to=${to}`, run ? { method: 'POST', timeoutMs: 30000 } : { timeoutMs: 15000 });
   },
 
   /** Estimated carbon per ESA CCI epoch: GET never computes; run = POST (one Earth Engine request). */

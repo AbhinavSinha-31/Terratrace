@@ -1,0 +1,4 @@
+{
+  "_about": "Limits shared by the backend (backend/app/config.py) and the frontend (frontend/src/lib/limits.ts). Change a value here only; both sides read this file.",
+  "MAX_FOREST_CHANGE_AREA_KM2": 1500
+}

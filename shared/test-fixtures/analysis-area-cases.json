@@ -1,0 +1,24 @@
+{
+  "_comment": "Test fixture ONLY (not read at runtime). Area-limit cases that the backend (backend/tests/test_area_limit_parity.py, services/analysis.py _area_limit) and the frontend (frontend/src/features/lulc/limits.test.ts, limits.ts forestTooLarge) must decide identically. Limits come from shared/limits.json; 'limit' below is the value each case is checked against. Featured regions are checked from the registry itself, not from this file.",
+  "limit": 1500,
+  "cases": [
+    { "name": "subset within limit, region above it (Rondonia-like)", "aoi": { "area_km2": 1772.6, "analysis_area": { "area_km2": 999.1, "geometry": "SQUARE" } }, "analysed_km2": 999.1, "too_large": false },
+    { "name": "subset exactly at the limit", "aoi": { "area_km2": 2000, "analysis_area": { "area_km2": 1500, "geometry": "SQUARE" } }, "analysed_km2": 1500, "too_large": false },
+    { "name": "oversized subset footprint is refused", "aoi": { "area_km2": 2400, "analysis_area": { "area_km2": 1600.4, "geometry": "SQUARE" } }, "analysed_km2": 1600.4, "too_large": true },
+    { "name": "no subset, region above the limit", "aoi": { "area_km2": 2335 }, "analysed_km2": 2335, "too_large": true },
+    { "name": "no subset, region within the limit", "aoi": { "area_km2": 394 }, "analysed_km2": 394, "too_large": false },
+    { "name": "subset null", "aoi": { "area_km2": 1822.5, "analysis_area": null }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset missing area_km2", "aoi": { "area_km2": 1822.5, "analysis_area": { "geometry": "SQUARE" } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset area_km2 is a string", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": "997.7", "geometry": "SQUARE" } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset area_km2 zero", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": 0, "geometry": "SQUARE" } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset area_km2 negative", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": -5, "geometry": "SQUARE" } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset area_km2 boolean", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": true, "geometry": "SQUARE" } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset without geometry", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": 997.7 } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset geometry not a polygon", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": 997.7, "geometry": { "type": "Point", "coordinates": [86.3, 21.9] } } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset geometry with empty coordinates", "aoi": { "area_km2": 1822.5, "analysis_area": { "area_km2": 997.7, "geometry": { "type": "Polygon", "coordinates": [] } } }, "analysed_km2": 1822.5, "too_large": true },
+    { "name": "subset larger than its region", "aoi": { "area_km2": 1200, "analysis_area": { "area_km2": 1400, "geometry": "SQUARE" } }, "analysed_km2": 1200, "too_large": false },
+    { "name": "subset not an object", "aoi": { "area_km2": 1772.6, "analysis_area": "999.1" }, "analysed_km2": 1772.6, "too_large": true }
+  ],
+  "_square": "\"SQUARE\" stands for a small valid Polygon that each test substitutes (keeps this file short).",
+  "square": { "type": "Polygon", "coordinates": [[[0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1], [0, 0]]] }
+}

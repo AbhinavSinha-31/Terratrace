@@ -76,3 +76,18 @@ analysis/**/*.npy
 
 # local e2e builds
 .e2e-dist/
+
+# --- Docker local development (docker-compose.yml): secrets live in .env.docker, never committed
+.env.docker
+!.env.docker.example
+secrets/
+
+# --- Supabase CLI local state and database credentials / backups (never commit)
+# The CLI writes its cache to supabase/.temp/ (and branch state to supabase/.branches/) on every remote command.
+supabase/.temp/
+supabase/.branches/
+pgpass.conf
+.pgpass
+*.dump
+*.backup
+backups/

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Check, CheckCircle2, CloudOff, CloudSun, FilterX, Plug, RefreshCw, TriangleAlert } from 'lucide-react';
+import { Check, CheckCircle2, CloudOff, CloudSun, FilterX, Hourglass, Plug, RefreshCw, TriangleAlert } from 'lucide-react';
 import { Button } from './Button';
 import { TerratraceMark } from './Logo';
 
@@ -16,6 +16,7 @@ export type StateKind =
   | 'service-unavailable'
   | 'ai-unavailable'
   | 'error'
+  | 'under-review'
   | 'empty';
 
 const KIND: Record<StateKind, { icon: ReactNode; tone: string; title: string }> = {
@@ -26,6 +27,7 @@ const KIND: Record<StateKind, { icon: ReactNode; tone: string; title: string }> 
   'service-unavailable': { icon: <Plug size={18} />, tone: 'text-[#ff8a80] bg-bad/10 shadow-[0_0_0_1px_rgba(229,88,79,0.4)]', title: 'Earth-observation service unavailable' },
   'ai-unavailable': { icon: <Plug size={18} />, tone: 'text-ink-2 bg-white/[0.04] shadow-[0_0_0_1px_rgba(255,255,255,0.12)]', title: 'Analysis model unavailable' },
   error: { icon: <TriangleAlert size={18} />, tone: 'text-[#ff8a80] bg-bad/10 shadow-[0_0_0_1px_rgba(229,88,79,0.4)]', title: 'Something went wrong' },
+  'under-review': { icon: <Hourglass size={18} />, tone: 'text-warn bg-warn/10 shadow-[0_0_0_1px_rgba(227,164,63,0.35)]', title: 'Analysis under review' },
   empty: { icon: <TerratraceMark size={18} accent={false} />, tone: 'text-ink-3 bg-white/[0.04] shadow-[0_0_0_1px_rgba(255,255,255,0.12)]', title: 'Nothing to show yet' },
 };
 

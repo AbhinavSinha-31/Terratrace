@@ -23,6 +23,7 @@ be measured, TERRATRACE says why instead of showing a placeholder.
 | **Forest-change analysis** | Annual forest masks and validated loss/gain between a baseline and comparison year for any area ≤ 1,500 km² (Sentinel-2 + Dynamic World, 2016 →). Change events with severity, confidence and spectral evidence (NDVI, NBR, tree probability). Runs as a cancellable background job; stored results open instantly. |
 | **Time Machine** | Real annual imagery from 1984 (Landsat) and 2017 (Sentinel-2) for the open area — imagery only before 2016, never a forest figure. |
 | **Land, heat & carbon (quick scan)** | For any area and year: LULC in the study-design classes (Forest, Cropland, Built-up, Water, Barren, Grass/Shrub) with area and share; LST in °C with per-class means; surface UHI against all other land **and** against vegetated land; above-ground tree carbon (ESA CCI). Map layers with legends for each. |
+| **Any-city land cover** | Search any city (its OpenStreetMap outline is selected) or draw an area up to 3,000 km², pick a year (2014 →) and press *Map land cover*: a Random Forest trained for that area on Landsat 8/9 maps Water, Built-up, Tree cover, Cropland and Open land (grass, shrub, bare) at 30 m, with a per-pixel confidence layer, class areas, a change map and change chart between two years, and agreement with ESA WorldCover per class. A *How reliable is this?* panel explains agreement versus accuracy. Runs as a background job with progress; finished maps open instantly. |
 | **Change between years** | Per-class area change and built-up expansion between two scanned years, LST and UHI change, and estimated carbon for every ESA CCI epoch (2007, 2010, 2015–2022) with its uncertainty range. |
 | **Heatmaps** | NDVI-change (comparison − baseline) and LST heatmaps with legends; reference layers (terrain, Hansen tree cover). |
 | **Featured investigations** | Rondônia (Brazil), Hasdeo Arand, Similipal and Silent Valley (India), plus an Indian-city case study — **Gurugram** urban expansion — and the static Noida–Ghaziabad LULC + UHI case study. |
@@ -84,6 +85,26 @@ vegetation and snow/ice listed separately. Pixels whose top probability is below
 and agreement with ESA WorldCover 2021 is reported as a cross-check (agreement, not accuracy). Change between years is
 the net change in mapped area per class between two independent annual classifications — not a pixel transition matrix.
 
+### Any-city land cover (TerraTrace classification)
+
+Every parameter is in `backend/config.toml [lulc]`; the full design is in `docs/LULC_ANY_CITY.md`.
+
+- **Features:** all Landsat 8/9 Collection 2 Level-2 scenes of the year, cloud / shadow / cirrus / snow masked
+  (QA_PIXEL, QA_RADSAT), scale factors applied; per-pixel 25th / 50th / 75th percentiles of SR_B2–B7, NDVI, NDBI and
+  MNDWI.
+- **Labels (2021):** pixels where ESA WorldCover 2021 maps a class and Dynamic World's own label agrees in at least
+  60 % of that year's images; water only where JRC Global Surface Water occurrence exceeds 50 %. A class with fewer than
+  200 such samples is trained on WorldCover-only labels, and the result says so.
+- **Other years:** the 2021 labels are kept only at low-change pixels (change-vector magnitude of the median bands),
+  then a new forest is trained on that year's composite.
+- **Model:** `smileRandomForest` (200 trees, seed 42), 300 points per class, trained per area and year. Confidence = the
+  winning class's share of the trees' votes.
+- **Statistics:** area-weighted on a 90 m grid. **Agreement with WorldCover** is reported overall and per class, never
+  as accuracy: WorldCover is itself about 75 % accurate and describes 2021, so agreement near 70 % is close to the
+  ceiling. True accuracy comes only from **benchmark mode**: hand-labelled training and validation points uploaded as
+  Earth Engine assets (`docs/QGIS_WORKFLOW.md`, kit in `analysis/outputs/labelling/`) give overall accuracy, kappa and
+  producer's / user's accuracy.
+
 ### Land surface temperature and the urban heat island (LST / UHI)
 
 - **LST.** Landsat 8/9 Collection 2 Level-2 surface temperature (`ST_B10`): scale factor 0.00341802, offset 149.0 K,
@@ -117,7 +138,8 @@ for this project, so Tier 1 is reported as *not computed* rather than approximat
 | Cloud Score+ S2 Harmonized | per-pixel cloud masking | Pasquarella, V. J., et al. (2023), *CVPR Workshops (EarthVision)* |
 | Google Dynamic World V1 | tree probability, LULC | Brown, C. F., et al. (2022), *Scientific Data* 9, 251, doi:10.1038/s41597-022-01307-4 |
 | USGS Landsat Collection 2 (Level-2 SR and ST) | historical imagery; LST (`ST_B10`) | U.S. Geological Survey, Landsat Collection 2 |
-| ESA WorldCover v200 (2021) | LULC cross-check | Zanaga, D., et al. (2022), ESA WorldCover 10 m 2021 v200 |
+| ESA WorldCover v200 (2021) | LULC cross-check; any-city training labels and agreement | Zanaga, D., et al. (2022), ESA WorldCover 10 m 2021 v200 |
+| JRC Global Surface Water v1.4 | any-city water labels (occurrence > 50 %) | Pekel, J.-F., et al. (2016), *Nature* 540, 418–422 |
 | ESA CCI Above-Ground Biomass v6.0 | carbon estimate (2007, 2010, 2015–2022) | Santoro, M. & Cartus, O., ESA Biomass Climate Change Initiative |
 | Hansen Global Forest Change v1.13 | reference layers only | Hansen, M. C., et al. (2013), *Science* 342, 850–853 |
 | Copernicus DEM GLO-30 | terrain context (slope, hillshade) | © DLR / Airbus, Copernicus programme |
@@ -127,6 +149,9 @@ for this project, so Tier 1 is reported as *not computed* rather than approximat
 
 - **Agreement, not accuracy.** Quick-scan values come from global public products and are not validated against
   ground truth for each area; WorldCover agreement is a cross-check between two maps.
+- **Any-city land cover reports agreement, not accuracy**, unless hand-labelled benchmark points exist for the area.
+  Small scattered classes (trees, open land) agree least; one Earth Engine job runs at a time, so a second request
+  while a map is being made gets a "busy" answer.
 - **Deciduous forests.** Dynamic World's tree probability varies between years in strongly seasonal forest; some
   windows (e.g. Hasdeo Arand) fail the gain check and are reported INVALID_ANALYSIS with no figures.
 - **Before 2016** only imagery is shown: the Landsat-era NDVI proxy cannot separate green crops from forest.

@@ -1,0 +1,137 @@
+# TerraTrace backend — method parameters (NOT secrets: keys and credentials live in backend/.env).
+# Every number that changes a land-cover result is here; its hash is the method version, so changing one invalidates the
+# stored results of that method (they are recomputed on the next run, never silently mixed). Settings that cannot change a
+# result — area limits, tile_scale, [lulc.benchmark] — are left out of the hash (app/method_config.py NOT_IN_VERSION).
+
+# ---------------------------------------------------------------------------------------------------------------
+# Any-city land use / land cover (LULC): a Random Forest trained per area on Landsat 8/9 annual composites, with
+# reference labels where two independent global maps agree. Reported as "agreement with reference maps", never accuracy
+# (that needs independent ground-truth points: see [lulc.benchmark]).
+[lulc]
+# Area limits for one run (km²). A searched city larger than max_aoi_km2 is refused with a clear message.
+max_aoi_km2 = 3000              # the forest-change / quick-scan limit (MAX_FOREST_CHANGE_AREA_KM2, shared/limits.json) is separate
+min_aoi_km2 = 1
+scale_m = 30                    # analysis grid (Landsat): the map, its tiles and the training sample
+stats_scale_m = 90              # area statistics, agreement and change tables: area-weighted sums on a 90 m grid (faster)
+tile_scale = 16                 # Earth Engine tileScale for reductions (memory headroom, not a result parameter)
+# Years offered (one map each). Landsat 8 ONLY for every year (see [lulc.landsat]) so the series is consistent.
+# first_year = 2014 is Landsat 8's first full year. Every year other than reference_year uses label transfer.
+years = [2014, 2016, 2018, 2020, 2022, 2025]
+first_year = 2014
+# Reference labels come from this year: ESA WorldCover v200 exists only for 2021, Dynamic World is taken for the same year.
+reference_year = 2021
+
+[lulc.landsat]
+# Landsat 8 ONLY, for every year: adding Landsat 9 from late 2021 would give later years more clear observations than
+# earlier ones (e.g. 2025: 29 April–June scenes with L8 + L9 vs 17 in 2015), so a change between years could come from
+# the sensor mix rather than the land.
+collections = ["LANDSAT/LC08/C02/T1_L2"]
+max_cloud_cover = 70            # scene-level CLOUD_COVER (%); clouds inside kept scenes are masked per pixel
+# QA_PIXEL bits masked: 1 dilated cloud, 2 cirrus, 3 cloud, 4 cloud shadow, 5 snow. Saturated pixels (QA_RADSAT) too.
+qa_mask_bits = [1, 2, 3, 4, 5]
+sr_scale = 0.0000275            # USGS Collection 2 Level-2 surface reflectance scale and offset
+sr_offset = -0.2
+bands = ["SR_B2", "SR_B3", "SR_B4", "SR_B5", "SR_B6", "SR_B7"]   # blue, green, red, NIR, SWIR1, SWIR2
+percentiles = [25, 50, 75]      # per-pixel percentiles of the year's clear observations (bands and indices)
+min_scenes = 5                  # fewer scenes in the year over the area → that year is not mapped
+
+# Classes: code = raster value (0–4, also the QGIS labelling kit's "class" field).
+[[lulc.classes]]
+code = 0
+key = "water"
+name = "Water"
+color = "#1f5fbf"
+
+[[lulc.classes]]
+code = 1
+key = "built"
+name = "Built-up"
+color = "#d6336c"
+
+[[lulc.classes]]
+code = 2
+key = "trees"
+name = "Tree cover"
+color = "#1b7a3e"
+
+[[lulc.classes]]
+code = 3
+key = "crops"
+name = "Cropland"
+color = "#e3a600"
+
+[[lulc.classes]]
+code = 4
+key = "open"
+name = "Open land (grass, shrub, bare)"
+color = "#b39a7c"
+
+[lulc.labels]
+# A pixel becomes a training label where ESA WorldCover v200 (2021) maps a class and Dynamic World's own per-image label
+# (mapped to the same 5 classes) is that class in at least dw_min_agreement_frequency of the reference year's clear Dynamic
+# World images. (Not the annual MEAN probability: seasonal classes such as cropland almost never exceed 0.6 on average —
+# measured over Noida–Ghaziabad cropland: median 0.35, 0.1 % above 0.6 — although Dynamic World calls them cropland.)
+# Source codes not listed never become labels.
+worldcover = "ESA/WorldCover/v200"
+dynamic_world = "GOOGLE/DYNAMICWORLD/V1"
+dw_min_agreement_frequency = 0.6
+points_per_class = 300          # stratified, class-balanced sample (fewer where fewer labelled pixels exist)
+# A class whose consensus labels cannot supply this many points falls back to WorldCover-only labels for that class
+# (reported in the result as a fallback). Decided from the stage-1 label areas: labelled km² ÷ (scale_m)² pixels.
+min_samples_per_class = 200
+seed = 42
+# Water labels only where JRC Global Surface Water saw water in more than water_min_occurrence % of its observations
+# (1984–2021): drops seasonal ponds and wet fields from the water training class. Only the LABELS change.
+gsw = "JRC/GSW1_4/GlobalSurfaceWater"
+water_min_occurrence = 50
+[lulc.labels.worldcover_map]    # WorldCover v200 class → our class code
+0 = [80]                        # permanent water bodies
+1 = [50]                        # built-up
+2 = [10, 95]                    # tree cover, mangroves
+3 = [40]                        # cropland
+4 = [20, 30, 60]                # shrubland, grassland, bare / sparse vegetation (open land)
+[lulc.labels.dynamic_world_map] # Dynamic World label index → our class code
+0 = [0]                         # water
+1 = [6]                         # built
+2 = [1]                         # trees
+3 = [4]                         # crops
+4 = [2, 5, 7]                   # grass, shrub and scrub, bare
+
+[lulc.classifier]
+trees = 200                     # ee.Classifier.smileRandomForest(numberOfTrees)
+seed = 42
+
+[lulc.transfer]
+# Years other than reference_year: the reference labels are kept only at LOW-CHANGE pixels, then a new forest is trained
+# on that year's own composite. Change = Euclidean change-vector magnitude of the median (p50) reflectance bands between
+# the year and reference_year. A pixel is low-change when its magnitude is at most BOTH max_magnitude (reflectance units)
+# AND the area's own stable_percentile-th percentile of magnitude.
+max_magnitude = 0.08
+stable_percentile = 60          # the area's percentile, computed on the stats_scale_m grid
+
+[lulc.agreement]
+# Agreement of each map with ESA WorldCover 2021 (mapped to the 5 classes), over every pixel both map. It is agreement
+# with another map — never accuracy. WorldCover is a 2021 map, so for other years real change also lowers it.
+reference = "ESA/WorldCover/v200"
+reference_year = 2021
+
+[lulc.confidence]
+# Per-pixel confidence = the forest's share of votes for the winning class (0–1). Below `low` counts as low confidence.
+low = 0.5
+palette = ["#7f1d1d", "#d97706", "#fde68a", "#86efac", "#166534"]
+
+[lulc.benchmark]
+# Benchmark mode (QGIS labelling kit, docs/QGIS_WORKFLOW.md): when these Earth Engine assets exist for an area, training
+# uses the hand-labelled points and the map is tested on independent validation points → TRUE accuracy (overall accuracy,
+# kappa, producer's / user's accuracy). {area} is the area's benchmark id (e.g. "noida-ghaziabad"); {year} the map year.
+asset_root = "projects/terratrace-509821/assets/benchmark"
+training = "{area}_training_{year}"
+validation = "{area}_validation_{year}"
+class_property = "class"
+# QGIS labelling kit (backend/scripts/export_labelling_kit.py): stratified random validation points per mapped class.
+validation_points_per_class = 50
+validation_seed = 7
+[lulc.benchmark.areas]
+# TerraTrace area id → benchmark name used in the asset ids above. Areas not listed use their own id.
+# (Noida–Ghaziabad: the two GAUL 2025 districts of analysis/boundaries/noida_ghaziabad.geojson, registered as one area.)
+"aoi-c465325affc4" = "noida_ghaziabad"

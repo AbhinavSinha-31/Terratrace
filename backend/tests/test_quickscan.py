@@ -13,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.config import MAX_FOREST_CHANGE_AREA_KM2
 from app.providers.earth_engine import provider as P
 from app.providers.earth_engine import quickscan as Q
 from app.services import analysis, quickscan
@@ -396,7 +397,7 @@ def test_the_request_deadline_is_raised_then_restored_and_never_shortened(monkey
 def test_area_over_the_interactive_limit_is_refused(oversized_aoi, ee_scan):
     aid, area = oversized_aoi
     r = client.post(f"/api/quickscan/{aid}?year=2025").json()
-    assert r["status"] == "UNAVAILABLE" and r["reason_code"] == "area_too_large" and "1,500 km²" in r["reason"]
+    assert r["status"] == "UNAVAILABLE" and r["reason_code"] == "area_too_large" and f"{MAX_FOREST_CHANGE_AREA_KM2:,.0f} km²" in r["reason"]
     assert ee_scan == []
 
 

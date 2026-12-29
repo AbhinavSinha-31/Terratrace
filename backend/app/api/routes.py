@@ -16,10 +16,10 @@ from ..config import settings
 from ..errors import public_error
 from ..providers import registry
 from ..providers.ai import claude
-from ..providers.earth_engine import quickscan as qs_ee
+from ..providers.earth_engine import lulc as lulc_ee, quickscan as qs_ee
 from ..providers.earth_engine.provider import CONTEXT_LAYERS, EarthEngineError, layer_key, provider as ee_provider
 from ..schemas import AnalysisEnvelope, AreaContext, AnalysisJobRequest, AnalyzeRequest, AoiPreview, AoiPreviewRequest, AoiRegisterRequest, ChatRequest, ChatResponse, Explanation, ExplainRequest, Health, NotComputed
-from ..services import analysis, carbon_series, context as area_context, featured, imagery, quickscan, search, science as sc, tiles as tile_cache
+from ..services import analysis, carbon_series, context as area_context, featured, imagery, lulc, quickscan, search, science as sc, tiles as tile_cache
 from ..services.chat import counters as chat_counters, service as chat
 from ..services.explanation import service as explanation
 from ..services.geometry import AoiError
@@ -319,6 +319,55 @@ def compare_quickscans(aid: str = _aid(), from_year: int = Query(..., alias="fro
         raise _err(422, "invalid_request", e.message, False) from None
 
 
+def _lulc(fn, *args) -> dict[str, Any]:
+    try:
+        return fn(*args)
+    except analysis.AnalysisNotFound:
+        raise _err(404, "not_found") from None
+    except lulc.LulcError as e:
+        raise _err(422, "invalid_request", e.message, False) from None
+
+
+@router.get("/lulc-config")
+def lulc_config() -> dict[str, Any]:
+    """Land-cover method: classes and colours, year range, area limits, the agreement wording (backend/config.toml)."""
+    return lulc.public_config()
+
+
+@router.get("/lulc/{aid}")
+def get_lulc(aid: str = _aid(), year: int | None = _year()) -> dict[str, Any]:
+    """Any-city land-cover map of an area and year: stored result, PROCESSING (with progress), a recent failure, or
+    NOT_RUN. Read-only — never starts Earth Engine work (services/lulc.py)."""
+    return _lulc(lulc.status, aid, year)
+
+
+@router.post("/lulc/{aid}")
+async def run_lulc(aid: str = _aid(), year: int | None = _year()) -> dict[str, Any]:
+    """Start the land-cover map of an area and year as a background job (or join the running one). Rate-limited;
+    refused (UNAVAILABLE with a public reason) above the land-cover area cap or without Earth Engine."""
+    return await asyncio.to_thread(_lulc, lulc.start, aid, year)
+
+
+@router.get("/lulc/{aid}/series")
+def get_lulc_series(aid: str = _aid()) -> dict[str, Any]:
+    """Class areas and Landsat scene counts of every offered year's stored map (read-only; missing years named)."""
+    return _lulc(lulc.series, aid)
+
+
+@router.get("/lulc/{aid}/change")
+def get_lulc_change(aid: str = _aid(), from_year: int = Query(..., alias="from", ge=YEAR_MIN, le=YEAR_MAX),
+                    to_year: int = Query(..., alias="to", ge=YEAR_MIN, le=YEAR_MAX)) -> dict[str, Any]:
+    """Class transitions between two stored land-cover maps (km²). Read-only."""
+    return _lulc(lulc.change_status, aid, from_year, to_year)
+
+
+@router.post("/lulc/{aid}/change")
+async def run_lulc_change(aid: str = _aid(), from_year: int = Query(..., alias="from", ge=YEAR_MIN, le=YEAR_MAX),
+                          to_year: int = Query(..., alias="to", ge=YEAR_MIN, le=YEAR_MAX)) -> dict[str, Any]:
+    """Compute the transitions between two stored years (both must be mapped first). Rate-limited background job."""
+    return await asyncio.to_thread(_lulc, lulc.change_start, aid, from_year, to_year)
+
+
 @router.get("/carbon/{aid}")
 def get_carbon_series(aid: str = _aid()) -> dict[str, Any]:
     """Estimated above-ground tree carbon for every ESA CCI epoch (2007, 2010, 2015–2022) and its change. Read-only."""
@@ -529,6 +578,51 @@ async def context_tiles(request: Request, aid: str = _aid(), layer: str = Path(.
     except Exception as e:  # noqa: BLE001 — ee transport errors / TileUnavailable; details stay in the log
         log.warning("Context tiles %s/%s unavailable: %s", aid, layer, e)
         raise _err(503, "tiles_unavailable") from None
+
+
+async def _lulc_tile(request: Request, aid: str, layer: str, year: int, to_year: int | None, z: int, x: int, y: int) -> Response:
+    _tile_xyz(z, x, y)
+    try:
+        try:
+            aoi = analysis.aoi_doc(aid)
+        except analysis.AnalysisNotFound:
+            raise _err(404, "not_found") from None
+        years = (year,) if to_year is None else (year, to_year)
+        if any((lulc.stored(aid, yy) or {}).get("status") != "READY" for yy in years):
+            raise _err(404, "not_found", "This map layer is not available: make the land-cover map first.", False)
+        geometry = analysis.analysis_target(aoi)["geometry"]
+        v = lulc.version()
+        loader = lulc.training_loader(aid, year) if to_year is None else None
+        fallback, fallback_to = lulc.fallback_for(aid, year), (lulc.fallback_for(aid, to_year) if to_year else ())
+
+        async def template() -> str:
+            return await asyncio.to_thread(lulc_ee.tile_url, aid, layer, year, geometry, v, to_year, loader, fallback, fallback_to)
+
+        key = tile_cache.cache_key(f"lulc-{layer}-{to_year}-{v}{'-bench' if loader else ''}", aid, year, z, x, y)
+        return await _serve_tile(request, key, z, x, y, template, lambda: ee_provider.drop_mapid(lulc_ee.mapid_key(aid, layer, year, to_year, v)))
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001 — ee transport errors / TileUnavailable; details stay in the log
+        log.warning("Land-cover tiles %s/%s unavailable: %s", aid, layer, e)
+        raise _err(503, "tiles_unavailable") from None
+
+
+@router.get("/tiles/{aid}/lulc/{layer}/{year}/{z}/{x}/{y}")
+async def lulc_tiles(request: Request, aid: str = _aid(), layer: str = Path(..., pattern="^(lulc|confidence)$"),
+                     year: int = Path(..., ge=YEAR_MIN, le=YEAR_MAX), z: int = Path(..., ge=0, le=24), x: int = Path(..., ge=0),
+                     y: int = Path(..., ge=0)) -> Response:
+    """Land-cover class or confidence tiles of a STORED map (a tile request never starts a map)."""
+    return await _lulc_tile(request, aid, layer, year, None, z, x, y)
+
+
+@router.get("/tiles/{aid}/lulcchange/{from_year}/{to_year}/{z}/{x}/{y}")
+async def lulc_change_tiles(request: Request, aid: str = _aid(), from_year: int = Path(..., ge=YEAR_MIN, le=YEAR_MAX),
+                            to_year: int = Path(..., ge=YEAR_MIN, le=YEAR_MAX), z: int = Path(..., ge=0, le=24),
+                            x: int = Path(..., ge=0), y: int = Path(..., ge=0)) -> Response:
+    """Change tiles (changed pixels coloured by their new class) between two STORED maps."""
+    if from_year >= to_year:
+        raise _err(404, "not_found")
+    return await _lulc_tile(request, aid, "change", from_year, to_year, z, x, y)
 
 
 @router.get("/tiles/{aid}/{kind}/{year}/{z}/{x}/{y}")

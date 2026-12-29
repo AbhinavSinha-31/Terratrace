@@ -224,3 +224,24 @@ def test_land_focus_precompute_runs_quick_scans_and_carbon_not_a_forest_job(monk
     carbon_series._memory.clear()                       # leave no stored state for other test modules
     for f in quickscan.CACHE.glob("*gurugram-urban*.json"):
         f.unlink()
+
+
+# ----------------------------------------------------------------------------- heat-island figures under review
+@pytest.mark.parametrize("aid", ["gurugram-urban", "delhi-urban", "noida-urban", "ghaziabad-urban"])
+def test_uhi_withheld_for_featured_urban_areas(aid):
+    """A featured area with registry "uhi_withheld" serves no heat-island value anywhere (scan, vegetated UHI); the
+    temperatures themselves stay."""
+    d = scan(NO_FOREST, aid=aid)
+    lst = d["lst"]
+    assert lst["status"] == "READY" and lst["mean_c"] is not None
+    for key in ("uhi", "uhi_vegetated"):
+        assert lst[key]["status"] == "WITHHELD" and "value_c" not in lst[key] and "weather" in lst[key]["reason"]
+    assert land_metrics.uhi_vegetated(lst, d["landcover"])["status"] == "WITHHELD"
+    other = scan(NO_FOREST, aid="hasdeo-arand")
+    assert other["lst"]["uhi"]["status"] == "READY", "areas without the registry field keep their figures"
+
+
+def test_uhi_change_withheld_in_comparisons():
+    a, b = scan(NO_FOREST, year=2016, aid="gurugram-urban"), scan(NO_FOREST, year=2025, aid="gurugram-urban")
+    out = land_metrics.compare(a, b)
+    assert out["lst"]["uhi_change_c"] is None and out["lst"]["uhi_vegetated_change_c"] is None

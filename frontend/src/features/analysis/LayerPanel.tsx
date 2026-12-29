@@ -1,11 +1,12 @@
-import { ChevronsLeft, Flame, Layers, Map as MapIcon, Mountain, Satellite, Scan, SquareDashed, TreePine, Type } from 'lucide-react';
-import { useAreaContext, useCurrentBundle, useQuickScan } from '../../data/queries';
-import type { QuickScanLayer } from '../../data/contracts';
+import { ChevronsLeft, Flame, Layers, Map as MapIcon, Mountain, Satellite, Scan, Shapes, SquareDashed, TreePine, Type } from 'lucide-react';
+import { useAreaContext, useCurrentBundle, useLulc, useLulcConfig } from '../../data/queries';
 import { useUi } from '../../state/store';
 import { useImageryState } from '../../data/viewState';
 import { SEVERITIES, type GradientLegend } from '../../data/contracts';
 import { SEVERITY_COLOR, SEVERITY_LINE } from '../../lib/palette';
-import { severityLabel } from '../../lib/format';
+import { sensorNames, severityLabel } from '../../lib/format';
+import { useLulcMapLayer } from '../lulc/urban';
+import type { LulcLayer } from '../../data/contracts';
 import { IconButton, LayerToggle, SectionLabel, Segmented } from '../../design';
 
 function Gradient({ legend }: { legend: GradientLegend }) {
@@ -20,26 +21,27 @@ function Gradient({ legend }: { legend: GradientLegend }) {
   );
 }
 
-/** Legend of a quick-scan layer, from the backend's own legend (palette, range, unit, classes). */
-function QuickScanLegend({ layer }: { layer: QuickScanLayer }) {
+/** Legend of the any-city land-cover layer on the map (Classes, Confidence or Change), from the backend's own legend. */
+function LulcLegend({ layer, label }: { layer: LulcLayer; label: string }) {
   const lg = layer.legend;
-  if (lg.type === 'classes') {
-    return (
-      <div data-testid="quickscan-legend">
-        <div className="mb-1.5 text-[10.5px] text-ink-2">{layer.label}</div>
-        <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-          {lg.classes.map((c) => <div key={c.key} className="flex items-center gap-1.5 text-[10.5px] text-ink-2"><span className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ background: c.color }} />{c.name}</div>)}
-        </div>
-        <div className="mt-1.5 text-[9.5px] leading-snug text-ink-4">{lg.note}</div>
-      </div>
-    );
-  }
-  const n = lg.palette.length - 1;
-  const stops = lg.palette.map((c, i): [number, string] => [lg.min + ((lg.max - lg.min) * i) / n, c]);
   return (
-    <div data-testid="quickscan-legend">
-      <Gradient legend={{ type: 'gradient', title: layer.label, note: 'quick scan', stops, min_label: `${lg.min.toFixed(lg.unit === '°C' ? 1 : 0)} ${lg.unit}`, max_label: `${lg.max.toFixed(lg.unit === '°C' ? 1 : 0)} ${lg.unit}+` }} />
-      <div className="mt-1 text-[9.5px] leading-snug text-ink-4">{lg.note}</div>
+    <div data-testid="layer-panel-lulc-legend">
+      <div className="mb-1.5 text-[10.5px] text-ink-2">{layer.label}{label && !layer.label.includes(label) ? ` · ${label}` : ''}</div>
+      {lg.type === 'classes' ? (
+        <div className="grid grid-cols-1 gap-1">
+          {lg.classes.map((c) => (
+            <div key={c.code} className="flex items-center gap-2 text-[11px] text-ink-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-[2px]" style={{ background: c.color }} />{c.name}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="h-1.5 rounded-full" style={{ background: `linear-gradient(90deg, ${lg.palette.join(', ')})` }} />
+          <div className="t-data mt-1 flex justify-between text-[9.5px] text-ink-3"><span>{lg.min}{lg.unit}</span><span>{lg.max}{lg.unit}</span></div>
+        </>
+      )}
+      {lg.note && <div className="mt-1 text-[10px] leading-snug text-ink-3">{lg.note}</div>}
     </div>
   );
 }
@@ -64,11 +66,16 @@ export function LayerPanel({ onCollapse }: { onCollapse?: () => void }) {
   const ctxLayers = useAreaContext(studyId).data?.layers ?? [];
   const ctxOn = useUi((s) => s.contextLayers);
   const setCtx = useUi((s) => s.setContextLayer);
-  // Quick-scan layers (public datasets, on request): offered once the open area's scan is READY; one shown at a time.
-  const qs = useUi((s) => s.quickScan);
-  const setQs = useUi((s) => s.setQuickScan);
-  const qsLayers = useQuickScan(studyId, qs.year, qs.season).data?.layers ?? [];
-  const qsShown = qsLayers.find((l) => l.id === qs.layer) ?? null;
+  // Any-city land cover of the open area: a switch whenever a stored map exists, and its legend while it is drawn.
+  const lulc = useLulcMapLayer(studyId);
+  const cfg = useLulcConfig().data;
+  const lulcYear = lulc.view?.year ?? cfg?.last_year ?? null;
+  const lulcReady = useLulc(studyId, lulcYear).data?.status === 'READY';
+  const setLulc = useUi((s) => s.setLulc);
+  const toggleLulc = (on: boolean) => {
+    if (lulc.view) setLulc({ layer: on ? 'lulc' : null, auto: true });
+    else if (cfg && studyId) setLulc({ aoi: studyId, year: lulcYear, from: cfg.years[0], to: cfg.last_year, layer: on ? 'lulc' : null, auto: true });
+  };
 
   return (
     <div>
@@ -97,22 +104,17 @@ export function LayerPanel({ onCollapse }: { onCollapse?: () => void }) {
         <LayerToggle icon={<SquareDashed size={14} />} label="Detected change" hint="Change polygons that passed the detection rule" on={layers.change} onChange={(v) => set('change', v)} />
         <LayerToggle icon={<Flame size={14} />} label="Change intensity" hint="Density of detected change, weighted by area" on={layers.intensity} onChange={(v) => set('intensity', v)} />
         </>}
+        {lulcReady && cfg && (
+          <LayerToggle icon={<Shapes size={14} />} label={`Land cover · ${lulc.label || lulcYear}`}
+            hint={`${cfg.classes.length} classes · ${sensorNames(cfg.sensors)} · ${cfg.scale_m} m · options in the Land cover tab`}
+            on={!!lulc.view?.layer} onChange={toggleLulc} />
+        )}
         {ctxLayers.length > 0 && (
           <div className="pt-2" data-testid="context-layers">
             <div className="t-label px-1 pb-1 pt-1 !text-[9px] text-ink-4">Reference context · not TerraTrace results</div>
             {ctxLayers.map((l) => (
               <LayerToggle key={l.id} icon={l.id === 'hillshade' || l.id === 'slope' ? <Mountain size={14} /> : <TreePine size={14} />}
                 label={l.label} hint={`${l.dataset} · ${l.year_label}`} on={!!ctxOn[l.id]} onChange={(v) => setCtx(l.id, v)} />
-            ))}
-          </div>
-        )}
-        {qsLayers.length > 0 && (
-          <div className="pt-2" data-testid="quickscan-layers">
-            <div className="t-label px-1 pb-1 pt-1 !text-[9px] text-ink-4">Quick scan · public datasets</div>
-            {qsLayers.map((l) => (
-              <LayerToggle key={l.id} icon={l.id === 'lst' ? <Flame size={14} /> : <TreePine size={14} />}
-                label={l.id === 'lst' ? 'Surface temperature' : l.id === 'landcover' ? 'Land cover (Dynamic World)' : 'Biomass carbon (ESA CCI)'}
-                hint={l.label} on={qs.layer === l.id} onChange={(v) => setQs({ layer: v ? l.id : null })} />
             ))}
           </div>
         )}
@@ -123,13 +125,13 @@ export function LayerPanel({ onCollapse }: { onCollapse?: () => void }) {
       <div className="mt-4 border-t border-line px-1 pt-4">
         <SectionLabel>Legend</SectionLabel>
         <div className="space-y-3.5">
-          {!analysis && <div className="text-[11px] leading-relaxed text-ink-3">Forest, NDVI and change layers appear after an analysis completes and passes validation. None are simulated.</div>}
+          {lulc.layer && <LulcLegend layer={lulc.layer} label={lulc.label} />}
+          {!analysis && !lulc.layer && <div className="text-[11px] leading-relaxed text-ink-3">Forest, NDVI and change layers appear after an analysis completes and passes validation. None are simulated.</div>}
           {layers.forest && forestLegend && <Gradient legend={forestLegend} />}
           {ctxOn.slope && <Gradient legend={{ type: 'gradient', title: 'Slope · Copernicus DEM GLO-30', note: 'reference', stops: [[0, '#1a9850'], [15, '#fee08b'], [30, '#f46d43'], [45, '#a50026']], min_label: '0°', max_label: '45°+' }} />}
           {ctxOn.treecover2000 && <Gradient legend={{ type: 'gradient', title: 'Tree canopy · Hansen v1.13 · year 2000', note: 'reference', stops: [[30, '#c7e9c0'], [65, '#41ab5d'], [100, '#00441b']], min_label: '30 %', max_label: '100 %' }} />}
           {ctxOn.lossyear && <Gradient legend={{ type: 'gradient', title: 'Tree cover loss year · Hansen v1.13', note: 'reference', stops: [[2001, '#ffffb2'], [2013, '#fd8d3c'], [2025, '#bd0026']], min_label: '2001', max_label: '2025' }} />}
           {layers.ndvi && ndviLegend && <Gradient legend={ndviLegend} />}
-          {qsShown && <QuickScanLegend layer={qsShown} />}
           {analysis && layers.change && (
             <div>
               <div className="mb-1.5 text-[10.5px] text-ink-2">Detected change · severity</div>

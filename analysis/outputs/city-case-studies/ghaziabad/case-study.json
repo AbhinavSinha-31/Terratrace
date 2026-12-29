@@ -1,0 +1,436 @@
+{
+ "id": "ghaziabad",
+ "kind": "land-cover-case-study",
+ "generated_utc": "2026-11-28T12:33:31+00:00",
+ "method_version": "lulc-2-0cb98b44",
+ "area_id": "ghaziabad-urban",
+ "thumbnail_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/10/426/732.jpg",
+ "draft": false,
+ "study": {
+  "name": "Ghaziabad district",
+  "short_name": "Ghaziabad",
+  "boundary": "Ghaziabad district (FAO GAUL 2025 level 2)",
+  "boundary_source": "FAO GAUL 2025 level 2 (code 125909), simplified 10 m",
+  "area_km2": 915.0,
+  "years": [
+   2014,
+   2016,
+   2018,
+   2020,
+   2022,
+   2025
+  ],
+  "sensors": "Landsat 8",
+  "scale_m": 30,
+  "stats_scale_m": 90,
+  "reference_year": 2021,
+  "classes": [
+   {
+    "key": "water",
+    "name": "Water",
+    "color": "#1f5fbf"
+   },
+   {
+    "key": "built",
+    "name": "Built-up",
+    "color": "#d6336c"
+   },
+   {
+    "key": "trees",
+    "name": "Tree cover",
+    "color": "#1b7a3e"
+   },
+   {
+    "key": "crops",
+    "name": "Cropland",
+    "color": "#e3a600"
+   },
+   {
+    "key": "open",
+    "name": "Open land (grass, shrub, bare)",
+    "color": "#b39a7c"
+   }
+  ]
+ },
+ "intro": [
+  "Ghaziabad district lies on Delhi's eastern border, where farmland has been turning into housing, industry and roads. Hapur has been a separate district since 2011 and is not part of this study area.",
+  "This page follows that change with TerraTrace's any-city land-cover maps: one map per offered year from 2014 to 2025, made for this district alone with the same method as the Delhi, Noida and Gurugram studies."
+ ],
+ "headlines": [
+  {
+   "id": "built",
+   "value": "−6.0 km²",
+   "period": "2014→2025",
+   "title": "Built-up land, net change",
+   "text": "Mapped built-up shrank from 226.3 km² (24.8 % of the mapped area) in 2014 to 220.3 km² (24.2 %) in 2025. It did not move steadily between the mapped years (lowest 220.3 km² in 2025, highest 242.5 km² in 2016); see the table by year."
+  },
+  {
+   "id": "crops",
+   "value": "+46.1 km²",
+   "period": "2014→2025",
+   "title": "Cropland, net change",
+   "text": "Mapped cropland grew from 479.3 km² (52.6 % of the mapped area) in 2014 to 525.4 km² (57.6 %) in 2025. It did not move steadily between the mapped years (lowest 479.3 km² in 2014, highest 533.9 km² in 2018); see the table by year."
+  },
+  {
+   "id": "agreement",
+   "value": "76.2 %",
+   "period": "2025",
+   "title": "Agreement with ESA WorldCover",
+   "text": "Share of the 2025 map that has the same class as ESA WorldCover 2021; between 73.0 % and 78.8 % across the years. Agreement with another map, not accuracy."
+  }
+ ],
+ "series": [
+  {
+   "year": 2014,
+   "landsat_scenes": 35,
+   "agreement": 0.7305,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 911.639,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 2.456,
+     "share": 0.0027
+    },
+    {
+     "key": "built",
+     "area_km2": 226.258,
+     "share": 0.2482
+    },
+    {
+     "key": "trees",
+     "area_km2": 84.768,
+     "share": 0.093
+    },
+    {
+     "key": "crops",
+     "area_km2": 479.291,
+     "share": 0.5257
+    },
+    {
+     "key": "open",
+     "area_km2": 118.866,
+     "share": 0.1304
+    }
+   ],
+   "flags": [
+    "Water: too few consensus labels; trained on WorldCover-only labels (fallback).",
+    "Water: only 121 training points (fewer than 200); its area is less certain."
+   ]
+  },
+  {
+   "year": 2016,
+   "landsat_scenes": 39,
+   "agreement": 0.7343,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 911.639,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 2.496,
+     "share": 0.0027
+    },
+    {
+     "key": "built",
+     "area_km2": 242.529,
+     "share": 0.266
+    },
+    {
+     "key": "trees",
+     "area_km2": 70.275,
+     "share": 0.0771
+    },
+    {
+     "key": "crops",
+     "area_km2": 480.216,
+     "share": 0.5268
+    },
+    {
+     "key": "open",
+     "area_km2": 116.122,
+     "share": 0.1274
+    }
+   ],
+   "flags": [
+    "Water: too few consensus labels; trained on WorldCover-only labels (fallback).",
+    "Water: only 122 training points (fewer than 200); its area is less certain."
+   ]
+  },
+  {
+   "year": 2018,
+   "landsat_scenes": 34,
+   "agreement": 0.7792,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 911.639,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 2.509,
+     "share": 0.0028
+    },
+    {
+     "key": "built",
+     "area_km2": 232.94,
+     "share": 0.2555
+    },
+    {
+     "key": "trees",
+     "area_km2": 62.404,
+     "share": 0.0685
+    },
+    {
+     "key": "crops",
+     "area_km2": 533.876,
+     "share": 0.5856
+    },
+    {
+     "key": "open",
+     "area_km2": 79.909,
+     "share": 0.0877
+    }
+   ],
+   "flags": [
+    "Water: too few consensus labels; trained on WorldCover-only labels (fallback).",
+    "Water: only 113 training points (fewer than 200); its area is less certain."
+   ]
+  },
+  {
+   "year": 2020,
+   "landsat_scenes": 39,
+   "agreement": 0.7875,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 911.639,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 2.229,
+     "share": 0.0024
+    },
+    {
+     "key": "built",
+     "area_km2": 231.557,
+     "share": 0.254
+    },
+    {
+     "key": "trees",
+     "area_km2": 76.645,
+     "share": 0.0841
+    },
+    {
+     "key": "crops",
+     "area_km2": 525.282,
+     "share": 0.5762
+    },
+    {
+     "key": "open",
+     "area_km2": 75.925,
+     "share": 0.0833
+    }
+   ],
+   "flags": [
+    "Water: too few consensus labels; trained on WorldCover-only labels (fallback).",
+    "Water: only 77 training points (fewer than 200); its area is less certain."
+   ]
+  },
+  {
+   "year": 2022,
+   "landsat_scenes": 38,
+   "agreement": 0.7855,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 911.639,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 4.054,
+     "share": 0.0044
+    },
+    {
+     "key": "built",
+     "area_km2": 232.074,
+     "share": 0.2546
+    },
+    {
+     "key": "trees",
+     "area_km2": 78.144,
+     "share": 0.0857
+    },
+    {
+     "key": "crops",
+     "area_km2": 525.461,
+     "share": 0.5764
+    },
+    {
+     "key": "open",
+     "area_km2": 71.907,
+     "share": 0.0789
+    }
+   ],
+   "flags": [
+    "Water: too few consensus labels; trained on WorldCover-only labels (fallback).",
+    "Water: only 84 training points (fewer than 200); its area is less certain."
+   ]
+  },
+  {
+   "year": 2025,
+   "landsat_scenes": 34,
+   "agreement": 0.762,
+   "agreement_reference": "ESA WorldCover v200 (2021)",
+   "training_mode": "label_transfer",
+   "classified_km2": 911.639,
+   "classes": [
+    {
+     "key": "water",
+     "area_km2": 3.967,
+     "share": 0.0044
+    },
+    {
+     "key": "built",
+     "area_km2": 220.263,
+     "share": 0.2416
+    },
+    {
+     "key": "trees",
+     "area_km2": 72.682,
+     "share": 0.0797
+    },
+    {
+     "key": "crops",
+     "area_km2": 525.366,
+     "share": 0.5763
+    },
+    {
+     "key": "open",
+     "area_km2": 89.361,
+     "share": 0.098
+    }
+   ],
+   "flags": [
+    "Water: too few consensus labels; trained on WorldCover-only labels (fallback).",
+    "Water: only 34 training points (fewer than 200); its area is less certain."
+   ]
+  }
+ ],
+ "change": {
+  "from_year": 2014,
+  "to_year": 2025,
+  "compared_km2": 911.639,
+  "changed_km2": 257.582,
+  "changed_share": 0.2825,
+  "classes": [
+   {
+    "key": "water",
+    "name": "Water",
+    "from_km2": 2.456,
+    "to_km2": 3.967,
+    "net_km2": 1.511,
+    "stable_km2": 1.627
+   },
+   {
+    "key": "built",
+    "name": "Built-up",
+    "from_km2": 226.258,
+    "to_km2": 220.263,
+    "net_km2": -5.995,
+    "stable_km2": 173.599
+   },
+   {
+    "key": "trees",
+    "name": "Tree cover",
+    "from_km2": 84.768,
+    "to_km2": 72.682,
+    "net_km2": -12.085,
+    "stable_km2": 34.091
+   },
+   {
+    "key": "crops",
+    "name": "Cropland",
+    "from_km2": 479.291,
+    "to_km2": 525.366,
+    "net_km2": 46.075,
+    "stable_km2": 400.6
+   },
+   {
+    "key": "open",
+    "name": "Open land (grass, shrub, bare)",
+    "from_km2": 118.866,
+    "to_km2": 89.361,
+    "net_km2": -29.506,
+    "stable_km2": 44.14
+   }
+  ],
+  "top": [
+   {
+    "from": "Open land (grass, shrub, bare)",
+    "to": "Cropland",
+    "km2": 51.221
+   },
+   {
+    "from": "Tree cover",
+    "to": "Cropland",
+    "km2": 44.566
+   },
+   {
+    "from": "Cropland",
+    "to": "Tree cover",
+    "km2": 32.147
+   },
+   {
+    "from": "Built-up",
+    "to": "Cropland",
+    "km2": 28.778
+   },
+   {
+    "from": "Cropland",
+    "to": "Open land (grass, shrub, bare)",
+    "km2": 25.494
+   }
+  ]
+ },
+ "caveats": [
+  {
+   "title": "Agreement, not accuracy",
+   "text": "Each map's agreement figure compares it with ESA WorldCover (2021), another satellite map. It says how closely the two maps match, not how correct either is, and for years other than 2021 real change since then also lowers it. Accuracy needs independent ground-truth points, which have not been collected for this area."
+  },
+  {
+   "title": "Net, not gross, land-cover change",
+   "text": "The change table compares two maps made independently. Some pixels change class only because the two maps differ (for example bare harvested fields against cropland), so the gross flows between classes are larger than the real change. The net change per class is the more robust figure, and small transitions (a few km²) are within mapping noise."
+  },
+  {
+   "title": "One sensor, one method, every year",
+   "text": "Every year is mapped from Landsat 8 alone with the same settings, so a difference between years comes from the land, not from a different sensor mix (adding Landsat 9 from late 2021 would give later years more clear observations than earlier ones)."
+  },
+  {
+   "title": "Surface heat is withheld",
+   "text": "The single-season land surface temperature comparison was withdrawn because it depended on that season's weather (May 2025 was Delhi's wettest May on record, India Meteorological Department). A weather-normalised method (Landsat 8 only, 2014–2016 against 2023–2025, built-up minus a rural ring per image date) is under review; no heat-island figure is shown until it is approved."
+  }
+ ],
+ "limitations": [
+  {
+   "title": "Reference labels come from one year.",
+   "text": "Training labels are ESA WorldCover 2021 classes kept only where Dynamic World gives the same class in most of the year's images. Other years are trained on those labels at pixels whose reflectance changed little since 2021, so the areas that changed most are the ones with the fewest labels."
+  },
+  {
+   "title": "Open land is its own class.",
+   "text": "Grass, shrub and bare ground, including cleared plots and construction sites, form one class (Open land). Land being built on can stay in that class for years before it is mapped as Built-up."
+  },
+  {
+   "title": "Small classes are the least certain.",
+   "text": "A class with few reliable labels (often water) is trained on WorldCover-only labels; the quality flags name every such case per year."
+  },
+  {
+   "title": "Administrative boundary.",
+   "text": "The study area is one FAO GAUL 2025 unit, simplified by 10 m. Other boundary sources draw it slightly differently, which changes the totals but not the method."
+  }
+ ],
+ "notes": [
+  {
+   "title": "This page replaces the combined Noida–Ghaziabad case study",
+   "text": "The earlier research case study mapped Gautam Buddh Nagar and Ghaziabad together (research pipeline, 2015 against 2025). Its figures describe the two districts as one area, so none of them are reused or divided up here: every figure on this page comes from land-cover maps made for this district alone. The research study's outputs are kept with the research pipeline."
+  }
+ ]
+}

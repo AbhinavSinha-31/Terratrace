@@ -1,9 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { CloudOff, CloudSun, Satellite, SatelliteDish } from 'lucide-react';
-import { useCurrentAnalysis, useCurrentBundle } from '../../data/queries';
+import { CloudOff, CloudSun, Satellite, SatelliteDish, Thermometer } from 'lucide-react';
+import { useCurrentAnalysis, useCurrentBundle, useLulc, useLulcConfig } from '../../data/queries';
+import { useAreaLimits } from '../lulc/limits';
 import { useAnalysisWindow, useUi } from '../../state/store';
 import { useAnalysisState, useImageryState } from '../../data/viewState';
-import { evidenceDistribution, fmtHa, fmtKm2 } from '../../lib/format';
+import { evidenceDistribution, fmtHa, sensorNames } from '../../lib/format';
+import { classChange, forestLossCaption } from './kpiText';
+import { useUrbanStudy } from '../lulc/urban';
+import type { StudyArea } from '../../data/contracts';
 import { eraOf, sourceLabel } from '../../lib/time';
 import { Metric, useAnimatedNumber } from '../../design';
 import { ImageryStatus, useImageryCoveredByAnalysis } from '../map/ImageryStatus';
@@ -22,6 +26,9 @@ export function MetricsStrip() {
   const win = useAnalysisWindow();
   const errCode = useUi((s) => s.investigation.analysisError?.code);
   const imageryIsAnalysis = useImageryCoveredByAnalysis();
+  // Featured urban studies (Gurugram, Delhi, Noida, Ghaziabad): one land-cover bar for every city; forest change is a secondary tab.
+  const urban = useUrbanStudy(useUi((s) => s.investigation.study?.id ?? null));
+  if (urban) return <UrbanMetrics area={urban} />;
   // No measured result (idle, running, error, or non-READY): no metrics — never zeros.
   if (!analysis || !k) return <NoMetrics status={result?.status ?? (errCode === 'service_unavailable' ? 'UNAVAILABLE' : errCode ? 'ERROR' : 'NONE')} />;
   const ys = analysis.summary.years.find((y) => y.year === year);
@@ -48,7 +55,7 @@ export function MetricsStrip() {
       <Divider />
       <div className="min-w-[140px] flex-1">
         <Metric label={`Forest loss ${win.start}–${win.end}`} value={k.total_loss_ha} format={(v) => fmtHa(v)} unit="ha"
-          caption={k.total_loss_ha === null ? 'No measured transitions in this window' : k.total_loss_ha > 0 ? `${fmtKm2(k.total_loss_ha / 100)} km²${k.net_change_pct !== null ? ` · ${k.net_change_pct.toFixed(2)}% net` : ''}` : 'No forest loss measured'} />
+          caption={forestLossCaption(k)} />
       </div>
       <Divider />
       <div className="min-w-[100px]">
@@ -90,22 +97,89 @@ export function MetricsStrip() {
   );
 }
 
+const signedKm2 = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} km²`;
+const signedPct = (v: number | null) => (v === null ? '' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)} %`);
+
+/** KPI bar of a featured urban study: built-up and cropland change between the land-cover tab's two years, the map's
+ *  agreement with reference maps, the heat island (withheld while its method is reviewed) and the data source. Every
+ *  figure is a stored any-city land-cover map (Landsat 8, the same method for every city); nothing is computed here. */
+function UrbanMetrics({ area }: { area: StudyArea }) {
+  const cfg = useLulcConfig().data;
+  const lv = useUi((s) => s.lulc);
+  const own = lv.aoi === area.id ? lv : null;
+  const from = own?.from ?? cfg?.years[0] ?? null;
+  const to = own?.to ?? cfg?.last_year ?? null;
+  const a = useLulc(area.id, from).data;
+  const b = useLulc(area.id, to).data;
+  const km2 = (m: typeof a, key: string) => (m?.status === 'READY' ? m.classes?.find((c) => c.key === key)?.area_km2 ?? null : null);
+  const built = classChange(km2(a, 'built'), km2(b, 'built'));
+  const crops = classChange(km2(a, 'crops'), km2(b, 'crops'));
+  const agree = b?.status === 'READY' && b.agreement?.status === 'READY' ? b.agreement : null;
+  const notStored = b?.status && b.status !== 'READY' ? `No stored ${to} map — open the "Land cover" tab` : 'Land-cover map not stored';
+  const card = (testId: string, label: string, value: number | null, unit: string, change: ReturnType<typeof classChange>) => (
+    <div className="min-w-[150px] flex-1" data-testid={testId}>
+      <Metric label={label} value={value} format={(v) => v.toFixed(1)} unit={unit}
+        delta={change ? { value: `${signedKm2(change.km2)}${change.pct !== null ? ` (${signedPct(change.pct)})` : ''}`, direction: change.km2 < 0 ? 'down' : change.km2 > 0 ? 'up' : 'flat', tone: 'neutral' } : undefined}
+        caption={change ? `vs ${from} · same Landsat 8 method` : notStored} />
+    </div>
+  );
+  return (
+    <div className="flex h-full items-center gap-5 px-5" data-testid="urban-metrics">
+      {card('urban-kpi-built', `Built-up land ${to ?? ''}`, km2(b, 'built'), 'km²', built)}
+      <Divider />
+      {card('urban-kpi-crops', `Cropland ${to ?? ''}`, km2(b, 'crops'), 'km²', crops)}
+      <Divider />
+      <div className="min-w-[150px]" data-testid="urban-kpi-agreement">
+        <Metric label={`Agreement with reference maps ${to ?? ''}`} value={agree?.overall != null ? agree.overall * 100 : null} format={(v) => v.toFixed(1)} unit="%"
+          caption={agree ? `${agree.reference ?? 'ESA WorldCover'} · agreement, not accuracy` : 'Not measured for this map'} />
+      </div>
+      <Divider />
+      <div className="hidden min-w-[170px] lg:block" data-testid="urban-kpi-uhi">
+        <Metric label="Surface heat island" value={null} format={String} text={area.uhi_withheld ? 'Under review' : '—'} accent={<Thermometer size={11} />}
+          caption={area.uhi_withheld ? 'Weather-normalised multi-period method pending' : 'Not measured'} />
+      </div>
+      <Divider />
+      <div className="hidden min-w-[170px] xl:block">
+        <div className="t-label flex items-center gap-1.5 text-ink-3"><Satellite size={11} /> Data source</div>
+        <div className="mt-1.5 flex items-baseline gap-2">
+          <span className="t-data text-[16px] font-medium leading-none text-ink">{cfg ? sensorNames(cfg.sensors) : 'Landsat'}</span>
+          <span className="text-[11px] text-ink-3">{cfg?.scale_m ?? 30} m</span>
+        </div>
+        <div className="mt-1 truncate text-[11px] text-ink-3">{b?.inputs ? `${b.inputs.landsat_scenes} scenes in ${to}` : 'Land cover, any-city method'}</div>
+      </div>
+    </div>
+  );
+}
+
 /** Without a READY analysis the strip carries no metrics — only what is actually shown. */
 function NoMetrics({ status }: { status: string }) {
   // Two separate indicators: the ANALYSIS of the selected window, and the IMAGERY being viewed. Neither implies the other.
   const analysis = useAnalysisState();
   const imagery = useImageryState();
+  // A stored land-cover map of this area: the bar names it instead of calling the whole area "unavailable".
+  const aoi = useUi((s) => s.investigation.study?.id ?? null);
+  const lv = useUi((s) => s.lulc);
+  const lulcLast = useLulcConfig().data?.last_year ?? null;
+  const lulcYear = (lv.aoi === aoi ? lv.year : null) ?? lulcLast;
+  const lulc = useLulc(aoi, lulcYear).data;
+  const limits = useAreaLimits();
+  const landReady = lulc?.status === 'READY';
+  const forestLabel = limits.forestTooLarge ? 'Too large for forest change'
+    : status === 'INVALID_ANALYSIS' ? 'Scientific validation failed' : status === 'ERROR' ? 'Analysis could not be completed'
+      : status === 'UNAVAILABLE' ? (landReady ? 'Forest change unavailable' : 'Analysis unavailable') : 'No measurements available';
   return (
     <div className="flex h-full items-center gap-5 px-5" data-testid="no-metrics" data-analysis-state={analysis.state} data-imagery-state={imagery.state}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <SatelliteDish size={16} className="shrink-0 text-warn" />
         <div className="min-w-0">
           <div className="t-label text-warn" data-testid="analysis-state-label">
-            {status === 'INVALID_ANALYSIS' ? 'Scientific validation failed' : status === 'ERROR' ? 'Analysis could not be completed' : status === 'UNAVAILABLE' ? 'Analysis unavailable' : 'No measurements available'}
-            <span className="ml-2 !normal-case !tracking-normal text-ink-3">· analysis window {analysis.window.start} → {analysis.window.end}</span>
+            {forestLabel}
+            {!limits.forestTooLarge && <span className="ml-2 !normal-case !tracking-normal text-ink-3">· analysis window {analysis.window.start} → {analysis.window.end}</span>}
           </div>
           {/* The reason is stated once, in the analysis panel; this bar only names the state. */}
-          <div className="mt-1 truncate text-[11.5px] text-ink-3">No forest-change figures for this window.</div>
+          <div className="mt-1 truncate text-[11.5px] text-ink-3" data-testid="no-metrics-detail">
+            {landReady ? `Land cover ${lulc.year} is ready — open the "Land cover" tab.` : 'No forest-change figures for this window.'}
+          </div>
         </div>
       </div>
       <Divider />

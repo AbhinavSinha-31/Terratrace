@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -51,6 +52,17 @@ def _cors_origins() -> tuple[str, ...]:
     return tuple(dict.fromkeys((*DEV_ORIGINS, *extra)))
 
 
+def _shared_limit(name: str) -> float:
+    """A limit from the repository's shared/limits.json — the ONE file the frontend (src/lib/limits.ts) reads too, so
+    the two sides cannot drift. Missing file or key: the backend refuses to start rather than guess a limit."""
+    path = REPO_DIR / "shared" / "limits.json"
+    return float(json.loads(path.read_text(encoding="utf-8"))[name])
+
+
+# Largest area (km²) of one forest-change analysis (and quick scan), for every area, featured or drawn.
+MAX_FOREST_CHANGE_AREA_KM2: float = _shared_limit("MAX_FOREST_CHANGE_AREA_KM2")
+
+
 def _float(name: str, default: float) -> float:
     try:
         return float(os.environ.get(name, default))
@@ -93,7 +105,9 @@ class Settings:
     # Largest AOI accepted for an INTERACTIVE (synchronous) analysis. Measured 2026-09-27 (tt-ee-2.0): AOIs up to
     # 1,215 km² completed within the 120 s window; 1,773 km² and 1,822 km² exceeded it on cold runs.
     # Every composite year is always computed, so the requested window does not change the cost.
-    interactive_max_km2: float = _float("TT_INTERACTIVE_MAX_KM2", 1500.0)
+    # The value is MAX_FOREST_CHANGE_AREA_KM2 from shared/limits.json (no environment override: the frontend reads the
+    # same file, so an override would make the two disagree). Served as limits.interactive_max_km2 by /api/health.
+    interactive_max_km2: float = MAX_FOREST_CHANGE_AREA_KM2
     # Concurrent Earth Engine requests per analysis stage. 1 = one combined request per stage (default).
     # >1 is an UNVERIFIED optimisation (A/B interrupted 2026-09-27: project entered EE restricted mode).
     # Bounded to 1..4: each concurrent request is a separate Earth Engine computation, and the noncommercial quota

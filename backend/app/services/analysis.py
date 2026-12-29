@@ -26,6 +26,7 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import math
 import re
 import threading
 import time
@@ -37,7 +38,7 @@ from ..config import settings
 from ..errors import diagnostics, public_error
 from ..lru import LRUDict
 from ..providers import registry
-from ..providers.earth_engine.provider import RESTRICTED_MODE, EarthEngineError, provider as ee_provider
+from ..providers.earth_engine.provider import RESTRICTED_MODE, EarthEngineError, is_memory_limit, provider as ee_provider
 from . import context as area_context
 from . import science as sc
 from .geometry import Aoi, AoiError, validate_aoi
@@ -99,6 +100,22 @@ def aoi_doc(aid: str) -> dict[str, Any]:
     raise AnalysisNotFound(aid)
 
 
+def valid_analysis_subset(sub: Any, region_area_km2: Any) -> bool:
+    """Is a declared `analysis_area` usable? It needs a polygon geometry and a finite, positive area no larger than the
+    region it is a subset of. Anything else is ignored: the FULL region is then analysed and limit-checked, so broken
+    metadata can never let an oversized area through. Mirrored by frontend/src/features/lulc/limits.ts."""
+    if not isinstance(sub, dict):
+        return False
+    geom, area = sub.get("geometry"), sub.get("area_km2")
+    if not (isinstance(geom, dict) and geom.get("type") in ("Polygon", "MultiPolygon") and geom.get("coordinates")):
+        return False
+    if isinstance(area, bool) or not isinstance(area, (int, float)) or not math.isfinite(area) or area <= 0:
+        return False
+    if isinstance(region_area_km2, (int, float)) and not isinstance(region_area_km2, bool) and area > region_area_km2:
+        return False
+    return True
+
+
 def analysis_target(aoi: dict[str, Any]) -> dict[str, Any]:
     """What is actually analysed for an AOI.
 
@@ -107,7 +124,7 @@ def analysis_target(aoi: dict[str, Any]) -> dict[str, Any]:
     is analysed as drawn. Nothing about the region outside the subset is ever reported.
     """
     sub = aoi.get("analysis_area")
-    if sub:
+    if sub and valid_analysis_subset(sub, aoi.get("area_km2")):
         return {"geometry": sub["geometry"], "area_km2": sub["area_km2"], "area_ha": sub.get("area_ha"), "subset": True,
                 "region_area_km2": aoi.get("area_km2"), "basis": sub.get("basis"), "bbox": sub.get("bbox")}
     return {"geometry": aoi["geometry"], "area_km2": aoi.get("area_km2"), "area_ha": aoi.get("area_ha"), "subset": False,
@@ -214,6 +231,9 @@ def classify_failure(e: BaseException) -> str:
         return "earth_engine_unreachable"
     if any(m in text for m in THROTTLE_MARKERS):
         return "earth_engine_throttled"
+    # Reaches here only after the provider's single per-year fallback also ran out of memory (or a later stage did).
+    if is_memory_limit(e):
+        return "earth_engine_memory_limit"
     return "analysis_failed"
 
 

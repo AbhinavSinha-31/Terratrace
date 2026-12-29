@@ -30,6 +30,11 @@ PUBLIC_MESSAGES: dict[str, tuple[str, bool]] = {
     # Earth Engine could not be reached at all (DNS / network down on the machine running TERRATRACE).
     "earth_engine_unreachable": ("Google Earth Engine could not be reached — the network connection to Google Earth Engine failed. "
                                  "Check the internet connection and try again. No forest-change measurements were generated.", True),
+    # Earth Engine's per-request memory limit, still exceeded after the analysis was retried once year by year.
+    # Deterministic for the same area and years, so a plain retry cannot help.
+    "earth_engine_memory_limit": ("Google Earth Engine ran out of memory computing this analysis, even one year at a time: "
+                                  "many satellite scenes overlap this area. A smaller area may succeed. "
+                                  "No forest-change measurements were generated.", False),
     # Earth Engine answered 429: the project's concurrency quota is exhausted (noncommercial Restricted Mode).
     "earth_engine_throttled": ("Google Earth Engine is throttling requests for this project right now. "
                                "Try again in a minute. No forest-change measurements were generated.", True),

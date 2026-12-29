@@ -46,6 +46,10 @@ export interface StudyArea {
   /** "land": a land / heat case study (quick scans pre-computed; no forest analysis is run when it opens). */
   focus?: 'land';
   focus_note?: string;
+  /** Urban featured area with a published research case study (its id in features/casestudy). */
+  case_study?: string;
+  /** Present while the area's heat-island figure is under review: the reason, shown instead of any UHI value. */
+  uhi_withheld?: string;
   bbox: [number, number, number, number];
   center: [number, number];
   geometry: AoiGeometry;
@@ -57,6 +61,20 @@ export interface StudyArea {
   custom?: boolean;
   /** Featured only: the standard window moved inward to MEASURED analysable years (absent offline). */
   default_window?: [number, number];
+  /**
+   * Featured only: a defined subset that is analysed instead of the whole region (e.g. the central ~1,000 km² of a
+   * larger region). The backend (services/analysis.py analysis_target) analyses and limit-checks THIS footprint.
+   */
+  analysis_area?: AnalysisSubset;
+}
+
+/** A featured region's declared analysis footprint (see StudyArea.analysis_area). */
+export interface AnalysisSubset {
+  geometry: AoiGeometry;
+  area_km2: number;
+  area_ha?: number;
+  basis?: string;
+  bbox?: [number, number, number, number];
 }
 
 /** Headline figures of a stored READY result (GET /api/featured/summary) — the result's own values. */
@@ -533,6 +551,8 @@ export interface SearchResult {
   kind: 'featured' | 'place' | 'forest' | 'coordinates';
   center: [number, number];
   bbox?: [number, number, number, number] | null;
+  /** The place's own OpenStreetMap outline (e.g. a city's administrative boundary), simplified; null for points. */
+  boundary?: AoiGeometry | null;
   study_area_id?: string | null;
   source: string;
 }
@@ -712,7 +732,8 @@ export interface QuickScanLandCover extends QuickScanSection {
 }
 export interface AdvisorClass { key: string; name: string; color: string; dynamic_world: string[]; area_km2: number; share: number | null }
 export interface QuickScanUhi {
-  status: 'READY' | 'UNAVAILABLE'; label: string; reason?: string; value_c?: number; built_mean_c?: number; other_mean_c?: number;
+  /** WITHHELD: the area's heat-island figure is under review (registry "uhi_withheld"); `reason` says why. */
+  status: 'READY' | 'UNAVAILABLE' | 'WITHHELD'; label: string; reason?: string; value_c?: number; built_mean_c?: number; other_mean_c?: number;
   built_km2?: number; built_share?: number; other_km2?: number;
 }
 export interface QuickScanLst extends QuickScanSection {
@@ -721,7 +742,7 @@ export interface QuickScanLst extends QuickScanSection {
   per_class?: { key: string; name: string; mean_c: number; area_km2: number; water: boolean }[];
   uhi?: QuickScanUhi;
   /** Built − vegetated land (water and bare ground excluded), derived from the per-class means. */
-  uhi_vegetated?: { status: 'READY' | 'UNAVAILABLE'; label: string; reason?: string; value_c?: number; built_mean_c?: number;
+  uhi_vegetated?: { status: 'READY' | 'UNAVAILABLE' | 'WITHHELD'; label: string; reason?: string; value_c?: number; built_mean_c?: number;
     vegetated_mean_c?: number; built_km2?: number; vegetated_km2?: number; note?: string } | null;
 }
 
@@ -784,4 +805,55 @@ export interface QuickScan {
   /** PROCESSING only: still waiting behind another quick scan (they run one at a time). */
   queued?: boolean;
   season_hint?: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Any-city land cover (backend/app/services/lulc.py). Agreement with reference maps is never called accuracy; accuracy
+// exists only in benchmark mode (independent hand-labelled validation points).
+export interface LulcClass { code: number; key: string; name: string; color: string }
+export interface LulcConfig {
+  classes: LulcClass[]; years: number[]; sensors: string[]; first_year: number; last_year: number; reference_year: number; max_aoi_km2: number; min_aoi_km2: number;
+  scale_m: number; confidence: { low: number; palette: string[] }; agreement_label: string; disclaimer: string; method_version: string;
+}
+export interface LulcLayer {
+  id: 'lulc' | 'confidence' | 'change'; label: string; tiles: string[];
+  legend: { type: 'classes'; classes: LulcClass[]; note?: string } | { type: 'gradient'; min: number; max: number; palette: string[]; unit: string; note: string };
+}
+export interface LulcAgreement {
+  status: 'READY' | 'UNAVAILABLE'; reason?: string; label?: string; overall?: number; compared_km2?: number; reference?: string; note?: string;
+  per_class?: { code: number; key: string; name: string; reference_agreement: number | null; map_agreement: number | null; map_km2: number | null; reference_km2: number | null }[];
+}
+export interface LulcAccuracy {
+  status: 'READY' | 'UNAVAILABLE'; reason?: string; label?: string; points?: number; overall_accuracy?: number; kappa?: number | null;
+  per_class?: { code: number; name: string; points: number; producers_accuracy: number | null; users_accuracy: number | null }[];
+}
+export interface LulcProgress { stage: number; stages: number; label: string; elapsed_s?: number }
+export interface LulcMap {
+  aoi_id: string; status: 'READY' | 'PROCESSING' | 'NOT_RUN' | 'UNAVAILABLE'; year: number; first_year: number; last_year: number;
+  agreement_label: string; disclaimer: string; method_version: string;
+  reason?: string; reason_code?: string; retryable?: boolean; progress?: LulcProgress;
+  blocked?: { reason_code: string; reason: string; retryable: boolean } | null;
+  restricted_mode?: { message: string } | null;
+  classes?: (LulcClass & { area_km2: number; share: number; training_points: number; label_source?: string; low_confidence_share: number | null; mean_confidence: number | null })[];
+  labels?: { rule: string; consensus_km2: Record<string, number>; fallback_classes: string[]; fallback_rule: string | null };
+  stats_scale_m?: number;
+  classified_km2?: number; aoi_km2?: number; mean_confidence?: number; low_confidence_share?: number; flags?: string[];
+  inputs?: { landsat_scenes: number; spacecraft: Record<string, number>; dynamic_world_images: number; reference_label_km2: Record<string, number> };
+  training?: { mode: 'reference_agreement' | 'label_transfer' | 'benchmark'; points: number; points_per_class: Record<string, number>;
+    transfer?: { threshold: number; stable_km2: number; stable_share: number; reference_year: number } };
+  agreement?: LulcAgreement; accuracy?: LulcAccuracy; layers?: LulcLayer[]; elapsed_s?: number; computed_at?: string;
+}
+export interface LulcChange {
+  aoi_id: string; status: 'READY' | 'PROCESSING' | 'NOT_RUN' | 'UNAVAILABLE'; from_year: number; to_year: number;
+  reason?: string; missing_years?: number[]; progress?: LulcProgress;
+  compared_km2?: number; changed_km2?: number; changed_share?: number | null; matrix_km2?: number[][];
+  classes?: { key: string; name: string; color: string; from_km2: number; to_km2: number; net_km2: number; stable_km2: number }[];
+  top?: { from: string; to: string; km2: number }[]; layers?: LulcLayer[];
+}
+
+/** Every offered year of an area's land cover (stored maps only; GET /api/lulc/{aid}/series never computes). */
+export interface LulcSeries {
+  aoi_id: string; method_version: string; classes: LulcClass[];
+  years: ({ year: number; status: 'READY'; classes: { key: string; area_km2: number; share: number }[]; landsat_scenes: number; agreement: number | null; training_mode: string }
+    | { year: number; status: 'NOT_RUN' | 'PROCESSING' | 'UNAVAILABLE'; landsat_scenes: number | null; reason?: string | null })[];
 }

@@ -214,6 +214,7 @@ def _quickscan_facts(b: _Builder, aoi: dict[str, Any]) -> None:
         b.add(f"Quick scan {y} ({season}): land cover from Dynamic World, surface temperature from Landsat, carbon from ESA CCI. "
               "Public datasets, not validated for this area; Dynamic World 'Trees' is a land-cover class, not TerraTrace's forest measure.",
               None, years=(y,), dataset="Dynamic World V1, Landsat 8/9 Collection 2, ESA CCI Biomass v6.0", year=str(y), kind=QUICK)
+        d["lst"] = quickscan.withhold_uhi(aoi.get("id"), d.get("lst"))   # no heat-island figure while it is under review
         lc = d.get("landcover") or {}
         if lc.get("status") == "READY":
             ds = lc["source"]["dataset"]

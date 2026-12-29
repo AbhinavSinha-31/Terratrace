@@ -1,59 +1,38 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, Building2, ChevronRight, Database, Layers3, ShieldCheck, Trees } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import { useFeaturedSummary, useHealth, useStudyAreas, useStudyCard } from '../../data/queries';
+import { ArrowLeft, BookOpenText, Building2, ChevronRight, Trees } from 'lucide-react';
+import { useQueries } from '@tanstack/react-query';
+import { lulcKey, useFeaturedSummary, useHealth, useLulcConfig, useStudyAreas, useStudyCard } from '../../data/queries';
 import { client } from '../../data/client';
 import { ChatLauncher } from '../chat/ChatLauncher';
 import { selectCandidate, useUi } from '../../state/store';
 import type { StudyArea } from '../../data/contracts';
-import { fmtHa, fmtKm2, shortBiome } from '../../lib/format';
+import { fmtHa, fmtKm2, sensorNames, shortBiome } from '../../lib/format';
 import { useBreakpoint } from '../../lib/useLayout';
 import { DEFAULT_ANALYSIS_WINDOW, ERAS } from '../../lib/time';
-import { Badge, IconButton, Segmented, Skeleton, StateView, TerratraceMark, Tooltip } from '../../design';
+import { Badge, IconButton, Segmented, Skeleton, StateView, Tooltip } from '../../design';
 import { AnimatedNumber } from '../../design/Metric';
 import { DrawHint, SearchBar } from './SearchBar';
 import { SelectionPanel } from './SelectionPanel';
 import { CaseStudyCard } from '../casestudy/CaseStudyCard';
-import { CASE_STUDIES, useCaseStudy } from '../casestudy/data';
+import { CASE_STUDIES } from '../casestudy/data';
+import { openFeatured } from './openFeatured';
+import { isCaseStudyPublished } from '../../lib/published';
+import { SiteFooter } from '../shell/SourceLink';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
 // ---------------------------------------------------------------- hero
 function Hero({ search = true }: { search?: boolean }) {
   return (
-    <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.6, ease: EASE }} className="pointer-events-auto max-w-[580px]" aria-labelledby="hero-title" data-map-occluder>
-      <div className="t-label flex flex-wrap gap-x-3 gap-y-1 text-ink-3">
-        {['Forests', 'Cities', 'Land cover', 'Evidence'].map((w, i) => (
-          <span key={w} className="flex items-center gap-3">{i > 0 && <span className="text-ink-4">•</span>}{w}</span>
-        ))}
-      </div>
-      <h1 id="hero-title" className="tt-hero-title mt-[clamp(12px,2.2vh,20px)] max-w-[11.6em]">
-        See how the land
-        <br /> is changing —
-        <br /><span className="tt-hero-accent">and the evidence<br />behind it.</span>
-      </h1>
-      <p className="mt-[clamp(14px,2.4vh,24px)] max-w-[500px] text-[clamp(13.5px,1.65vh,15.5px)] leading-[1.6] text-ink-2 lg:[@media(max-height:760px)]:hidden">
-        TERRATRACE turns decades of archived satellite data into transparent evidence of forest loss, urban expansion and changing land cover — anywhere on Earth.
+    <motion.section initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.4, ease: EASE }} className="pointer-events-auto max-w-[560px]" aria-labelledby="hero-title" data-map-occluder>
+      <h1 id="hero-title" className="tt-hero-title max-w-[15em]">Explore how forests and landscapes change over time.</h1>
+      <p className="mt-3 max-w-[480px] text-[clamp(13.5px,1.6vh,15px)] leading-[1.6] text-ink-2 lg:[@media(max-height:700px)]:hidden">
+        Analyse satellite observations, compare land-cover patterns and examine the evidence behind environmental change.
       </p>
       {/* The main call to action: search a place, or draw an area (the old "Explore Earth" / "Explore anywhere" entries). */}
-      {search && <div className="mt-[clamp(16px,2.8vh,28px)] max-w-[560px]" data-testid="hero-search"><SearchBar /></div>}
+      {search && <div className="mt-5 max-w-[560px]" data-testid="hero-search"><SearchBar /></div>}
       <QuickStart />
-      <div className="mt-[clamp(20px,3.2vh,36px)] grid max-w-[560px] grid-cols-3 gap-4 [@media(max-height:960px)]:hidden">
-        {[
-          { icon: Database, t: 'Decades of data', d: 'Landsat + Sentinel-2' },
-          { icon: Layers3, t: 'Scientific analysis', d: 'NDVI • Land cover • Heat' },
-          { icon: ShieldCheck, t: 'Explainable insights', d: 'Evidence-based AI' },
-        ].map(({ icon: Icon, t, d }) => (
-          <div key={t} className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md text-accent shadow-[0_0_0_1px_rgba(69,208,196,0.35)]"><Icon size={18} /></span>
-            <span className="min-w-0">
-              <span className="block text-[12.5px] font-medium text-ink">{t}</span>
-              <span className="block text-[11.5px] text-ink-2">{d}</span>
-            </span>
-          </div>
-        ))}
-      </div>
     </motion.section>
   );
 }
@@ -64,50 +43,39 @@ const signed = (v: number, d = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.
 /** One urban study's headline figures — always from TERRATRACE's own stored results, never typed in. */
 interface UrbanRow { id: string; name: string; source: string; period: string; built: string | null; heat: string | null; open(): void }
 
-/** Urban studies: land-focus featured areas (from their stored quick scans) and the static urban case studies (from the
- *  research pipeline's published results). A study without stored figures is simply not listed. */
-function useUrbanRows(): { rows: UrbanRow[]; loading: boolean } {
+/** Urban studies: the featured urban ("land" focus) areas, each with its built-up change from the SAME any-city land cover
+ *  (one Landsat 8 method, the same first and last year for every city), so the figures are comparable. Read-only: only
+ *  stored maps are shown, nothing is computed here. A research case study's own figure stays on its case-study page.
+ *  Heat-island figures are not shown while they are under review (registry "uhi_withheld"). */
+function useUrbanRows(): { rows: UrbanRow[]; loading: boolean; years: [number, number] | null; sensors: string; withheld: boolean } {
   const items = useStudyAreas().data?.items ?? [];
   const land = items.filter((a) => a.focus === 'land');
-  const first = land[0]?.id ?? null;
-  // Latest stored scan (all months) of the first land-focus area, then its comparison with the first scan year.
-  const latest = useQuery({ queryKey: ['overview-qs', first], queryFn: () => client.quickScan(first!, null, 'all'), enabled: !!first, staleTime: 60_000, retry: false });
-  const d = latest.data?.status === 'READY' ? latest.data : null;
-  const cmp = useQuery({
-    queryKey: ['overview-qs-compare', first, d?.first_year, d?.year],
-    queryFn: () => client.quickScanCompare(first!, d!.first_year, d!.year, 'all'),
-    enabled: !!d && d.first_year < d.year, staleTime: 60_000, retry: false,
+  const cfg = useLulcConfig().data;
+  const years: [number, number] | null = cfg ? [cfg.years[0], cfg.last_year] : null;
+  const maps = useQueries({
+    queries: land.flatMap((area) => (years ?? []).map((y) => ({
+      queryKey: lulcKey(area.id, y), queryFn: () => client.lulc(area.id, y), staleTime: 60_000, retry: false,
+    }))),
   });
-  const cs = useCaseStudy(CASE_STUDIES[0]?.id ?? null).data;
   const rows: UrbanRow[] = [];
-  const area = land[0];
-  if (area && d) {
-    const c = cmp.data?.status === 'READY' ? cmp.data.landcover : null;
-    const veg = d.lst?.uhi_vegetated;
+  land.forEach((area, i) => {
+    const [a, b] = [maps[2 * i]?.data, maps[2 * i + 1]?.data];
+    const built = (m: typeof a) => (m?.status === 'READY' ? m.classes?.find((c) => c.key === 'built')?.area_km2 : undefined);
+    const [ka, kb] = [built(a), built(b)];
+    if (!years || ka == null || kb == null) return;
     rows.push({
-      id: area.id, name: area.short_name, source: 'Quick scan · Dynamic World + Landsat',
-      period: c ? `${cmp.data!.from_year}→${cmp.data!.to_year}` : String(d.year),
-      built: c?.built_expansion_km2 != null ? `${signed(c.built_expansion_km2)} km²${c.built_expansion_pct != null ? ` (${signed(c.built_expansion_pct)} %)` : ''}` : null,
-      heat: veg?.status === 'READY' && veg.value_c != null ? `${signed(veg.value_c)} °C vs vegetated land, ${d.year}` : null,
-      open: () => { useUi.getState().openAnalysis(area.id, { name: area.name, geometry: area.geometry, run: false }); useUi.getState().setTab('land'); },
+      id: area.id, name: area.short_name, source: `Land cover · ${cfg ? sensorNames(cfg.sensors) : 'Landsat'}, same method for every city`,
+      period: `${years[0]}→${years[1]}`, built: `${signed(kb - ka)} km² (${signed((kb / ka - 1) * 100)} %)`,
+      heat: null,   // withheld while the weather-normalised multi-period UHI is reviewed; then that method's figure
+      open: () => openFeatured(area),
     });
-  }
-  if (cs) {
-    const b = cs.net_change.find((n) => /^built/i.test(n.class));
-    rows.push({
-      id: cs.id, name: CASE_STUDIES[0].name, source: 'Case study · Landsat land-cover pipeline',
-      period: b ? `${b.from_year}→${b.to_year}` : '',
-      built: b ? `${signed(b.delta_km2)} km²` : null,
-      // The case study's surface heat (UHI) results were withdrawn in pipeline 1.0.2, pending a weather-normalised method.
-      heat: null,
-      open: () => useUi.getState().openCaseStudy(cs.id),
-    });
-  }
-  return { rows: rows.filter((r) => r.built || r.heat), loading: latest.isLoading || cmp.isLoading };
+  });
+  return { rows, loading: !cfg || maps.some((q) => q.isLoading), years, sensors: cfg ? sensorNames(cfg.sensors) : '',
+           withheld: land.some((a) => a.uhi_withheld) };
 }
 
 function UrbanOverview() {
-  const { rows, loading } = useUrbanRows();
+  const { rows, loading, years, sensors, withheld } = useUrbanRows();
   if (loading && !rows.length) return <div className="mt-4 space-y-2"><Skeleton className="h-14 rounded-md" /><Skeleton className="h-14 rounded-md" /></div>;
   if (!rows.length) {
     return (
@@ -132,7 +100,10 @@ function UrbanOverview() {
           </button>
         </li>
       ))}
-      <li className="text-[11px] leading-snug text-ink-3">TERRATRACE&apos;s own analyses only · different methods, so figures are not added up</li>
+      <li className="text-[11px] leading-snug text-ink-3" data-testid="overview-urban-note">
+        TERRATRACE&apos;s own land-cover maps · {sensors} only, {years ? `${years[0]} and ${years[1]}` : 'the same years'}, the same method for every city
+        {withheld && ' · heat-island figures withheld while a weather-normalised method is reviewed'}
+      </li>
     </ul>
   );
 }
@@ -159,15 +130,14 @@ function useForestTotals() {
 function useFeaturedCounts() {
   const items = useStudyAreas().data?.items ?? [];
   const land = items.filter((a) => a.focus === 'land').length;
-  return { total: items.length + CASE_STUDIES.length, forest: items.length - land, urban: land + CASE_STUDIES.length };
+  const own = standaloneCaseStudies(items).length;
+  return { total: items.length + own, forest: items.length - land, urban: land + own };
 }
 
-/** Open a featured area as its card does: a forest site opens its stored analysis; an urban one its land & heat tab. */
-function openFeatured(area: StudyArea) {
-  const land = area.focus === 'land';
-  useUi.getState().openAnalysis(area.id, { name: area.name, geometry: area.geometry, window: area.default_window ? { start: area.default_window[0], end: area.default_window[1] } : undefined, run: !land });
-  if (land) useUi.getState().setTab('land');
-}
+/** Case studies without a featured area of their own (one that has an area is a link on that area's card instead). */
+/** Case studies whose area is published (shared/published.json): a hidden area's case study has no card, even offline. */
+const SHOWN_CASE_STUDIES = CASE_STUDIES.filter((c) => isCaseStudyPublished(c.id));
+const standaloneCaseStudies = (items: StudyArea[]) => SHOWN_CASE_STUDIES.filter((c) => !items.some((a) => a.case_study === c.id));
 
 /** Quick-start chips under the search: only featured areas with a PUBLISHED result (a stored READY forest analysis,
  *  or an urban area whose stored scans the overview lists). Control sites are left out. */
@@ -175,7 +145,7 @@ function QuickStart() {
   const items = useStudyAreas().data?.items ?? [];
   const ready = new Set((useFeaturedSummary().data?.items ?? []).filter((i) => i.status === 'READY').map((i) => i.id));
   const urban = new Set(useUrbanRows().rows.map((r) => r.id));
-  const chips = items.filter((a) => (a.focus === 'land' ? urban.has(a.id) : ready.has(a.id) && !isControlArea(a))).slice(0, 5);
+  const chips = items.filter((a) => (a.focus === 'land' ? urban.has(a.id) : ready.has(a.id) && !isControlArea(a))).slice(0, 6);
   if (!chips.length) return null;
   return (
     <div className="mt-3 flex max-w-[560px] flex-wrap items-center gap-1.5" data-testid="quick-start" data-map-occluder>
@@ -191,27 +161,26 @@ function QuickStart() {
   );
 }
 
-/** 768–1279 px and phones: the Global Land Overview as a row of stat cards (same figures as the panel). */
+/** 768–1279 px and phones: the Global Land Overview as a row of stat cards (same figures as the panel; the
+ *  published-investigation count is in the featured header). */
 function OverviewStrip() {
   const f = useForestTotals();
   const { rows } = useUrbanRows();
-  const c = useFeaturedCounts();
   const card = (label: string, value: ReactNode, sub: string, icon: ReactNode, testId: string) => (
-    <div className="tt-panel min-w-0 px-4 py-3" data-testid={testId}>
-      <div className="flex items-center gap-1.5 text-[11.5px] text-ink-2">{icon}{label}</div>
-      <div className="t-data mt-1 truncate text-[20px] font-medium leading-tight">{value}</div>
+    <div className="tt-surface min-w-0 px-4 py-3" data-testid={testId}>
+      <div className="flex items-center gap-1.5 text-[12px] text-ink-2">{icon}{label}</div>
+      <div className="t-data mt-1 truncate text-[18px] font-medium leading-tight">{value}</div>
       <div className="mt-0.5 truncate text-[11.5px] text-ink-3" title={sub}>{sub}</div>
     </div>
   );
   const u = rows[0];
   return (
-    <section className="pointer-events-auto grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Global land overview" data-testid="overview-strip" data-map-occluder>
+    <section className="pointer-events-auto grid grid-cols-2 gap-3 md:grid-cols-3 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1" aria-label="Global land overview" data-testid="overview-strip" data-map-occluder>
       {card('World forest area', <>40.6 <span className="text-[13px] text-ink-2">M km²</span></>, '31 % of land · FAO FRA 2020', <Trees size={13} className="text-forest" />, 'strip-forest')}
       {card('Detected forest change', f.counted.length ? <span className="text-[#ff8a6b]">{fmtHa(f.areaOf(f.counted))} <span className="text-[13px] text-ink-2">ha</span></span> : '—',
         f.counted.length ? `${f.countOf(f.counted)} events · ${f.counted.length} published` : 'No published analyses yet', <Trees size={13} className="text-[#ff8a6b]" />, 'strip-change')}
       {card('Urban growth', u ? <span className="text-[#f0a35e]">{(u.built ?? u.heat ?? '').split(' (')[0]}</span> : '—',
         u ? `${u.name}${u.built?.includes('(') ? ` ${u.built.slice(u.built.indexOf('('))}` : ''} · ${u.period}${rows.length > 1 ? ` · +${rows.length - 1} more` : ''}` : 'No published urban analyses yet', <Building2 size={13} className="text-[#f0a35e]" />, 'strip-urban')}
-      {card('Featured investigations', String(c.total).padStart(2, '0'), `published · ${c.forest} forest · ${c.urban} urban`, <TerratraceMark size={13} />, 'strip-featured')}
     </section>
   );
 }
@@ -220,13 +189,16 @@ function ForestOverview() {
   const { data: health } = useHealth();
   const { items, counted, controls, areaOf, countOf } = useForestTotals();
   const events = countOf(counted);
+  // The observation period behind the total: the counted analyses' own stored windows (earliest start → latest end).
+  const starts = counted.map((r) => r.default_window[0]), ends = counted.map((r) => r.default_window[1]);
+  const period = counted.length ? `${Math.min(...starts)}–${Math.max(...ends)}` : null;
   const eeReady = health?.analysis.status === 'ready';
   return (
     <>
-      <div className="mt-4">
+      <div className="mt-3.5">
         <div className="text-[12.5px] text-ink-2">World forest area</div>
         <div className="mt-1 flex items-end justify-between gap-3">
-          <div className="t-data text-[26px] font-medium leading-none">40.6 <span className="text-[16px] text-ink-2">M km²</span></div>
+          <div className="t-data text-[22px] font-medium leading-none">40.6 <span className="text-[14px] text-ink-2">M km²</span></div>
           <div className="text-right">
             <div className="t-data text-[15px] text-forest">31%</div>
             <div className="text-[11.5px] text-ink-3">of land area</div>
@@ -234,21 +206,21 @@ function ForestOverview() {
         </div>
         <div className="mt-1.5 text-[11.5px] text-ink-3">Reference · FAO FRA 2020</div>
       </div>
-      <div className="my-3.5 h-px bg-line" />
+      <div className="my-3 h-px bg-line" />
       <div data-testid="overview-detected-change">
         <div className="text-[12.5px] text-ink-2">Detected change · TERRATRACE</div>
         {counted.length > 0 ? (
           <>
             <div className="mt-1 flex items-end justify-between gap-3">
-              <div className="t-data whitespace-nowrap text-[26px] font-medium leading-none text-[#ff8a6b]">
-                <AnimatedNumber value={areaOf(counted)} format={(v) => fmtHa(v)} /> <span className="text-[16px] text-ink-2">ha</span>
+              <div className="t-data whitespace-nowrap text-[22px] font-medium leading-none text-[#ff8a6b]">
+                <AnimatedNumber value={areaOf(counted)} format={(v) => fmtHa(v)} /> <span className="text-[14px] text-ink-2">ha</span>
               </div>
               <div className="shrink-0 text-right">
                 <div className="t-data text-[15px] text-ink">{events}</div>
                 <div className="whitespace-nowrap text-[11.5px] text-ink-3">events · {counted.length} published</div>
               </div>
             </div>
-            <div className="mt-1.5 text-[11.5px] text-ink-3">Area of detected change events{controls.length ? ' · control sites excluded' : ''}</div>
+            <div className="mt-1.5 text-[11.5px] leading-snug text-ink-3">Area of detected change events{period ? ` · ${period} analysis windows` : ''}{controls.length ? ' · control sites excluded' : ''}</div>
           </>
         ) : (
           <div className="mt-1.5">
@@ -275,48 +247,38 @@ function ForestOverview() {
 
 function OverviewPanel() {
   const [tab, setTab] = useState<'forests' | 'urban'>('forests');
-  const { total, forest, urban } = useFeaturedCounts();
   return (
-    <section className="tt-panel pointer-events-auto px-5 py-4" aria-labelledby="gfo" data-map-occluder>
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5">
-          {tab === 'forests' ? <Trees size={16} className="text-forest" /> : <Building2 size={16} className="text-[#f0a35e]" />}
-          <h2 id="gfo" className="t-label text-ink">Global land overview</h2>
-        </div>
-      </div>
-      <div className="mt-3" data-testid="overview-tabs">
+    <section className="tt-surface pointer-events-auto px-4 py-3.5" aria-labelledby="gfo" data-map-occluder>
+      <h2 id="gfo" className="text-[13.5px] font-semibold text-ink">Global land overview</h2>
+      <div className="mt-2.5" data-testid="overview-tabs">
         <Segmented<'forests' | 'urban'> label="Overview" value={tab} onChange={(v) => setTab(v)} options={[
           { value: 'forests', label: <span className="flex items-center gap-1"><Trees size={12} />Forests</span> },
           { value: 'urban', label: <span className="flex items-center gap-1"><Building2 size={12} />Urban</span> },
         ]} />
       </div>
       {tab === 'forests' ? <ForestOverview /> : <UrbanOverview />}
-      <div className="my-3.5 h-px bg-line" />
-      <div>
-        <div className="text-[12.5px] text-ink-2">Featured investigations</div>
-        <div className="mt-1 flex items-baseline gap-2" data-testid="overview-featured-count">
-          <span className="t-data text-[26px] font-medium leading-none">{total ? String(total).padStart(2, '0') : '—'}</span>
-          <span className="text-[12.5px] text-ink-2">published · {forest} forest · {urban} urban</span>
-        </div>
-        <div className="mt-1 text-[11.5px] text-ink-3">Any area on Earth can be analysed</div>
-      </div>
     </section>
   );
 }
+
+/** The published-investigation count (the cards below): forest sites and urban areas, from the same registry. */
+function FeaturedCount({ className = '' }: { className?: string }) {
+  const { total, forest, urban } = useFeaturedCounts();
+  if (!total) return null;
+  return <span className={`t-data text-[12px] text-ink-3 ${className}`} data-testid="overview-featured-count">{total} published · {forest} forest · {urban} urban</span>;
+}
+
 function DataSourcesPanel() {
   const colors = { L: '#5aa2ff', S: '#4cb782', D: '#a78bfa' };
   return (
-    <section className="tt-panel pointer-events-auto px-5 py-4 [@media(max-height:940px)]:hidden" aria-labelledby="ds" data-map-occluder>
-      <div className="flex items-center gap-2.5">
-        <Layers3 size={15} className="text-accent" />
-        <h2 id="ds" className="t-label text-ink">Data sources</h2>
-      </div>
-      <ul className="mt-3 space-y-0.5">
+    <section className="tt-surface pointer-events-auto px-4 py-3 [@media(max-height:940px)]:hidden" aria-labelledby="ds" data-map-occluder>
+      <h2 id="ds" className="text-[13.5px] font-semibold text-ink">Data sources</h2>
+      <ul className="mt-2 space-y-0.5">
         {ERAS.map((e) => (
           <li key={e.key}>
             <Tooltip content={e.note} side="left">
               <button onClick={() => useUi.getState().setAboutOpen(true)} className="tt-press flex w-full items-center gap-3 rounded-md px-1.5 py-1.5 text-left hover:bg-hover">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colors[e.key], boxShadow: `0 0 8px ${colors[e.key]}` }} />
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colors[e.key] }} />
                 <span className="flex-1 text-[12.5px] text-ink">{e.name}</span>
                 <span className="t-data text-[11px] text-ink-3">{Math.floor(e.from)} – present</span>
                 <ChevronRight size={14} className="text-ink-4" />
@@ -344,81 +306,81 @@ function featuredCell(i: number, n: number): string {
 }
 
 function FeaturedCard({ area, index, highlight, cell }: { area: StudyArea; index: number; highlight: boolean; cell: string }) {
-  const open = useUi((s) => s.openAnalysis);
   const hover = useUi((s) => s.hoverAoi);
   const hovered = useUi((s) => s.hoveredAoiId === area.id);
   const [state, ...rest] = area.region.split(',').map((s) => s.trim());
   // Static thumbnail from the backend's study metadata (imagery only; URLs are never built here).
   const img = area.thumbnail_url;
   const card = useStudyCard(area.id);
+  const lulc = useLulcConfig().data;
   // A land / heat case study (e.g. the Indian city): its stored quick scans are the result, not a forest analysis.
   const land = area.focus === 'land';
   const { status, detail, reason } = land ? { status: 'Urban case study' as typeof card.status, detail: 'Urban expansion + land surface temperature', reason: area.focus_note ?? null } : card;
   const tone = land ? 'text-accent' : status === 'Analysis ready' ? 'text-live' : status === 'Processing' ? 'text-accent' : status === 'Scientific validation required' || status === 'Analysis failed' ? 'text-bad' : 'text-warn';
   const dot = land ? 'bg-accent' : status === 'Analysis ready' ? 'bg-live' : status === 'Processing' ? 'bg-accent animate-pulse' : status === 'Scientific validation required' || status === 'Analysis failed' ? 'bg-bad' : 'bg-warn';
+  // Category and observation period, from the registry and the stored configuration only: a forest site's default
+  // analysis window (what the card opens), an urban area's land-cover years (what the overview compares).
+  const category = land ? 'Urban land cover' : `Forest · ${area.tags[0] ?? shortBiome(area.biome)}`;
+  const win = area.default_window ?? [DEFAULT_ANALYSIS_WINDOW.start, DEFAULT_ANALYSIS_WINDOW.end];
+  const period = land && lulc ? `${lulc.years[0]}–${lulc.last_year}` : `${win[0]}–${win[1]}`;
+  const place = [area.country, rest.length ? state : area.region].filter(Boolean).join(' · ');
+  // The card is a container: its main button opens the live analysis; a published case study gets its own link below
+  // (a link cannot sit inside a button).
   return (
-    <motion.button
-      initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + index * 0.07, duration: 0.5, ease: EASE }}
+    <motion.div
+      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + index * 0.04, duration: 0.35, ease: EASE }}
+      data-card-status={status} data-featured-id={area.id}
+      onMouseEnter={() => hover(area.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(area.id)} onBlur={() => hover(null)}
+      className={`tt-card group relative flex flex-col overflow-hidden rounded-md text-left ${cell} ${hovered || highlight ? 'is-hover' : ''}`}
+    >
+    <button type="button" className="flex flex-1 flex-col text-left outline-none" data-testid="featured-card-open"
       onClick={() => {
         if (import.meta.env.DEV) console.debug('[analysis] featured card click', { id: area.id, bbox: area.bbox, window: DEFAULT_ANALYSIS_WINDOW });
         // The site's default window (measured-analysable years): a stored result for it opens instantly.
-        open(area.id, { name: area.name, geometry: area.geometry, window: area.default_window ? { start: area.default_window[0], end: area.default_window[1] } : undefined, run: !land });
-        if (land) useUi.getState().setTab('land');
+        openFeatured(area);
       }}
-      data-card-status={status}
-      onMouseEnter={() => hover(area.id)} onMouseLeave={() => hover(null)} onFocus={() => hover(area.id)} onBlur={() => hover(null)}
-      className={`tt-card group relative flex flex-col overflow-hidden rounded-lg text-left ${cell} ${hovered || highlight ? 'is-hover' : ''}`}
       aria-label={`Open featured investigation: ${area.name}`}
     >
-      <div className="relative h-[clamp(76px,10.5vh,124px)] overflow-hidden">
-        <img src={img} alt="" loading="lazy" className="h-full w-full scale-105 object-cover transition duration-700 ease-out group-hover:scale-[1.12]" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/5 via-transparent to-[#0b0f12]" />
-        <div className="absolute left-3 top-3 flex gap-1.5">
-          {land && <span className="tt-img-badge !bg-accent/85 !text-[#03201d]">Urban</span>}
-          <span className="tt-img-badge">{area.country}</span>
-          <span className="tt-img-badge">{rest.length ? state : area.region}</span>
+      {/* Imagery preview: the area's own satellite thumbnail (attributed in About), not an illustration. */}
+      <div className="relative h-[clamp(72px,9.5vh,104px)] overflow-hidden border-b border-line bg-[#0b0f12]">
+        <img src={img} alt="" loading="lazy" className="h-full w-full object-cover opacity-90 transition-opacity duration-300 group-hover:opacity-100" />
+      </div>
+      <div className="flex flex-1 flex-col px-3.5 pb-3 pt-2.5">
+        <div className="flex items-center gap-1.5 text-[11.5px] text-ink-3" data-testid="card-category">
+          {land ? <Building2 size={12} className="shrink-0 text-[#f0a35e]" /> : <Trees size={12} className="shrink-0 text-forest" />}
+          <span className="truncate">{category}</span>
+        </div>
+        <div className="mt-1 line-clamp-1 text-[14.5px] font-semibold leading-snug text-ink" title={area.name}>{area.name}</div>
+        <div className="truncate text-[12px] text-ink-3">{place}</div>
+        <p className="mt-1.5 line-clamp-2 text-[12px] leading-[1.45] text-ink-2" title={area.description}>{area.description}</p>
+        {/* AOI facts only — measured results appear inside the analysis once it is READY. */}
+        <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px]">
+          <div className="flex gap-1.5"><dt className="text-ink-3">{land ? 'Land-cover years' : 'Analysis window'}</dt><dd className="t-data text-ink">{period}</dd></div>
+          <div className="flex gap-1.5"><dt className="text-ink-3">Area</dt><dd className="t-data text-ink">{fmtKm2(area.area_km2)} km²</dd></div>
+        </dl>
+        {/* Analysis state, then the action. */}
+        <div className="mt-auto pt-2.5">
+          <div className="flex min-w-0 items-center gap-2 border-t border-line pt-2" title={reason ?? detail ?? status} data-testid="card-status">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} />
+            <span className={`min-w-0 truncate text-[12px] font-medium ${tone}`}>{status}</span>
+            {!land && <span className="shrink-0 text-[11px] text-ink-3">· published analysis</span>}
+            <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-[12px] font-medium text-ink-2 transition-colors group-hover:text-accent">
+              {land ? 'Open land cover' : 'Open analysis'}<ChevronRight size={14} />
+            </span>
+          </div>
+          {detail?.trim() && !land && <div className="mt-0.5 truncate pl-3.5 text-[11px] text-ink-3">{detail}</div>}
         </div>
       </div>
-      <div className="flex flex-1 flex-col px-4 pb-3.5 pt-2.5">
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <div className="line-clamp-2 text-[15px] font-semibold leading-snug tracking-[-0.005em] text-ink" title={area.name}>{area.name}</div>
-            <div className="mt-0.5 truncate text-[12px] text-ink-3">{area.tags[0] ?? area.biome}</div>
-          </div>
-          <ChevronRight size={18} className="mt-0.5 shrink-0 text-ink-3 transition group-hover:translate-x-1 group-hover:text-accent" />
-        </div>
-        <div className="mt-[clamp(8px,1.4vh,14px)] grid grid-cols-2 divide-x divide-line">
-          {/* AOI facts only — measured results appear inside the analysis once it is READY. */}
-          {[
-            [`${fmtKm2(area.area_km2)} km²`, 'area of interest', null],
-            [shortBiome(area.biome), 'biome', area.biome],
-          ].map(([v, l, full], i) => (
-            <div key={l} className={`min-w-0 ${i === 0 ? 'pr-3' : 'px-3'}`}>
-              <div className={`t-data text-[14px] font-medium text-ink ${i === 1 ? 'line-clamp-2 leading-tight' : 'truncate'}`} title={full ?? v ?? undefined}>{v}</div>
-              <div className="text-[10.5px] text-ink-3">{l}</div>
-            </div>
-          ))}
-        </div>
-        {/* Analysis state. The detail gets its own line: next to the long status label it had no room left. */}
-        <div className="mt-2.5 min-w-0 border-t border-line pt-2" title={reason ?? detail ?? status} data-testid="card-status">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className={`h-2 w-2 shrink-0 rounded-full ${dot}`} />
-            <span className={`t-data min-w-0 truncate text-[12.5px] font-medium ${tone}`}>{status}</span>
-            {!detail?.trim() && <LiveAnalysisLabel />}
-          </div>
-          {detail?.trim() && (
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 pl-4">
-              <span className="min-w-0 truncate text-[11px] text-ink-3">{detail}</span>
-              <LiveAnalysisLabel />
-            </div>
-          )}
-        </div>
-      </div>
-    </motion.button>
+    </button>
+    {area.case_study && (
+      <button type="button" onClick={() => useUi.getState().openCaseStudy(area.case_study!)} data-testid="featured-card-case-study"
+        className="tt-press mx-3.5 -mt-1 mb-3 inline-flex items-center gap-1.5 self-start rounded-sm text-[12px] font-medium text-accent hover:underline focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent">
+        <BookOpenText size={13} /> Read the case study
+      </button>
+    )}
+    </motion.div>
   );
 }
-
-const LiveAnalysisLabel = () => <span className="ml-auto shrink-0 text-[10.5px] text-ink-3">published analysis</span>;
 
 function Featured() {
   const { data, isLoading, isError, error, refetch } = useStudyAreas();
@@ -438,11 +400,11 @@ function Featured() {
     <section ref={ref} className="pointer-events-auto" aria-labelledby="fi" data-map-occluder>
       <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div>
-          <div className="flex items-center gap-2.5">
-            <TerratraceMark size={18} />
-            <h2 id="fi" className="t-label text-[11px] leading-none text-ink">Featured investigations</h2>
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+            <h2 id="fi" className="text-[15px] font-semibold leading-tight text-ink">Featured investigations</h2>
+            <FeaturedCount />
           </div>
-          <p className="mt-1.5 text-[12.5px] text-ink-2">Published forest and urban investigations. Search above to analyse any other place.</p>
+          <p className="mt-1 text-[12.5px] text-ink-2">Published forest and urban investigations. Search above to analyse any other place.</p>
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {/* In the header row (normal flow): never over a card, at any width. */}
@@ -455,11 +417,13 @@ function Featured() {
         {isError && (
           <div className="tt-panel w-[min(300px,82vw)] shrink-0 sm:col-span-6 sm:w-auto"><StateView kind="service-unavailable" title="Investigations unavailable" onRetry={() => refetch()}>{(error as Error)?.message}</StateView></div>
         )}
-        {isLoading && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className={`h-[200px] rounded-lg ${featuredCell(i, 4 + CASE_STUDIES.length)}`} />)}
-        {data?.items.map((a, i) => <FeaturedCard key={a.id} area={a} index={i} highlight={highlight} cell={featuredCell(i, data.items.length + CASE_STUDIES.length)} />)}
-        {CASE_STUDIES.map((c, i) => {
+        {isLoading && Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className={`h-[236px] rounded-md ${featuredCell(i, 4 + SHOWN_CASE_STUDIES.length)}`} />)}
+        {data?.items.map((a, i) => <FeaturedCard key={a.id} area={a} index={i} highlight={highlight} cell={featuredCell(i, data.items.length + standaloneCaseStudies(data.items).length)} />)}
+        {/* While the investigations load (or if they cannot), every case study keeps its own card. */}
+        {(data ? standaloneCaseStudies(data.items) : SHOWN_CASE_STUDIES).map((c, i) => {
           const live = data?.items.length ?? (isLoading ? 4 : 0);
-          return <CaseStudyCard key={c.id} meta={c} index={live + i} cell={featuredCell(live + i, live + CASE_STUDIES.length)} />;
+          const n = data ? standaloneCaseStudies(data.items).length : SHOWN_CASE_STUDIES.length;
+          return <CaseStudyCard key={c.id} meta={c} index={live + i} cell={featuredCell(live + i, live + n)} />;
         })}
       </div>
     </section>
@@ -489,11 +453,13 @@ export function Landing() {
           <motion.div key="intro" className="no-scrollbar absolute inset-0 flex flex-col overflow-y-auto pt-16" exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
             <div className="tt-hero-scrim absolute inset-y-0 left-0 w-[46%]" />
             <div className="tt-featured-scrim absolute inset-x-0 bottom-0 h-[42%]" />
-            {/* Hero row: sized to its content (48–64 px padding), hero centred against the globe, overview panel on the
-                right from 1280 px. The globe column has its own height so the globe is never squeezed. */}
-            <div className="relative shrink-0 px-6 py-8 md:py-10 lg:grid lg:grid-cols-[minmax(0,540px)_minmax(0,1fr)] lg:items-center lg:gap-x-8 lg:py-12 lg:pl-10 xl:grid-cols-[minmax(0,540px)_minmax(0,1fr)_292px] xl:py-16 xl:pl-14">
+            {/* Hero row: sized to its content (24–40 px padding), hero centred against the globe, overview panel on the
+                right from 1280 px. The globe column has its own height (a supporting element, kept compact so the
+                featured investigations start in the first screen). One content grid: hero, globe and the featured row
+                share the same left edge (pl-10 / xl:pl-14 and xl:px-14). */}
+            <div className="relative shrink-0 px-6 py-6 md:py-8 lg:grid lg:grid-cols-[minmax(0,520px)_minmax(0,1fr)] lg:items-center lg:gap-x-8 lg:py-6 lg:pl-10 xl:grid-cols-[minmax(0,520px)_minmax(0,1fr)_292px] xl:py-8 xl:pl-14 xl:pr-10">
               <Hero />
-              <div className="hidden h-[clamp(360px,calc(100vh-340px),580px)] flex-col lg:flex" data-testid="globe-column">
+              <div className="hidden h-[clamp(260px,calc(100vh-500px),400px)] flex-col lg:flex" data-testid="globe-column">
                 <GlobeSlot />
               </div>
               <motion.div initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.25, duration: 0.6, ease: EASE }}
@@ -504,9 +470,10 @@ export function Landing() {
             </div>
             {/* 768–1279 px: the overview as a row of stat cards under the hero. */}
             <div className="relative hidden shrink-0 px-6 pb-2 md:block lg:pl-10 xl:hidden"><OverviewStrip /></div>
-            <div className="relative shrink-0 px-6 pb-4 pt-4 xl:px-10">
+            <div className="relative shrink-0 px-6 pb-4 pt-4 lg:px-10 xl:pl-14 xl:pr-10">
               <Featured />
             </div>
+            <SiteFooter className="relative shrink-0 px-6 pb-4 pt-1 lg:px-10 xl:pl-14 xl:pr-10" />
           </motion.div>
         ) : (
           <motion.div key="explore" className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
@@ -612,7 +579,7 @@ function MobileLanding() {
       <div className="scroll-thin pointer-events-auto absolute inset-x-0 bottom-0 max-h-[56vh] overflow-y-auto rounded-t-xl bg-[#07090c]/96 px-4 pb-6 pt-5 shadow-[0_-20px_40px_-10px_rgba(0,0,0,.8),0_0_0_1px_rgba(255,255,255,.06)]">
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-white/15" />
         {selection && !drawTool ? <SelectionPanel /> : phase === 'intro' ? (
-          <div className="space-y-6"><Hero search={false} /><OverviewStrip /><Featured /><DataSourcesPanel /></div>
+          <div className="space-y-6"><Hero search={false} /><Featured /><OverviewStrip /><DataSourcesPanel /><SiteFooter /></div>
         ) : (
           <div className="space-y-6"><Featured /></div>
         )}

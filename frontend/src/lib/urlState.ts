@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useUi, type InvestigationState, type OverlayPage, type View } from '../state/store';
+import { resolveCaseStudyId } from '../features/casestudy/redirects';
 
 /**
  * URL ⇄ UI state, so refreshes and shared links restore the same analysis.
@@ -9,6 +10,8 @@ import { useUi, type InvestigationState, type OverlayPage, type View } from '../
  *   #/analysis/<aoiId>?from=2018&to=2025&year=2025
  *   #/timemachine/<aoiId>?from=1984&to=2025&year=1990
  *   #/case-study/<id>                    a static case study, full page over the overview
+ *   (an area hidden in shared/published.json keeps its #/analysis/<id> or #/case-study/<id> URL and shows
+ *    "Analysis under review" instead)
  *   #/profile                            the account page (sign in / your profile), full page over the overview
  *   #/scans                              My scans (signed-in users' saved analyses)
  *   #/community[?tag=x]                  community feed; #/community/new = new post; #/community/<postId> = a post
@@ -67,7 +70,7 @@ export function parseHash(hash: string): UrlState {
   if (parts[0] === 'profile') return { view: 'explore', phase: 'intro', aoiId: null, profile: true };
   const page = parsePage(parts, q);
   if (page) return { view: 'explore', phase: 'intro', aoiId: null, page };
-  if (parts[0] === 'case-study' && parts[1]) return { view: 'explore', phase: 'intro', aoiId: null, caseStudy: parts[1] };
+  if (parts[0] === 'case-study' && parts[1]) return { view: 'explore', phase: 'intro', aoiId: null, caseStudy: resolveCaseStudyId(parts[1]) };
   if ((parts[0] === 'analysis' || parts[0] === 'timemachine') && parts[1]) {
     return { view: parts[0], phase: 'explore', aoiId: parts[1], from: int(q.get('from')), to: int(q.get('to')), year: int(q.get('year')) };
   }
@@ -76,10 +79,11 @@ export function parseHash(hash: string): UrlState {
 }
 
 /** The URL is a MIRROR of InvestigationState (study, baseline, comparison, imagery year) — never a source. */
-export function toHash(s: { view: View; phase: 'intro' | 'explore'; investigation: InvestigationState; caseStudy?: string | null; profileOpen?: boolean; page?: OverlayPage | null }): string {
+export function toHash(s: { view: View; phase: 'intro' | 'explore'; investigation: InvestigationState; caseStudy?: string | null; profileOpen?: boolean; page?: OverlayPage | null; underReview?: { view: View; id: string } | null }): string {
   if (s.profileOpen) return '#/profile';
   if (s.page) return pageHash(s.page);
   if (s.caseStudy) return `#/case-study/${encodeURIComponent(s.caseStudy)}`;
+  if (s.underReview) return `#/${s.underReview.view}/${encodeURIComponent(s.underReview.id)}`;
   const inv = s.investigation;
   if (s.view === 'explore' || !inv.study) {
     return s.view === 'explore' ? (s.phase === 'explore' ? '#/explore' : '#/') : `#/${s.view}`;
@@ -92,7 +96,9 @@ export function toHash(s: { view: View; phase: 'intro' | 'explore'; investigatio
 function apply(u: UrlState) {
   const ui = useUi.getState();
   const studyId = ui.investigation.study?.id ?? null;
-  if (u.aoiId) {
+  if (u.aoiId && ui.underReview?.id === u.aoiId && ui.underReview.view === u.view) {
+    // already showing "Analysis under review" for this hidden area
+  } else if (u.aoiId) {
     const window = u.from !== undefined && u.to !== undefined && u.from < u.to ? { start: u.from, end: u.to } : undefined;
     if (u.aoiId !== studyId || u.view !== ui.view) ui.openAnalysis(u.aoiId, { view: u.view, window, imageryYear: u.year });
     else {
@@ -100,9 +106,11 @@ function apply(u: UrlState) {
       if (u.year !== undefined) ui.setYear(u.year);
     }
   } else if (u.view === 'explore') {
+    if (ui.underReview) ui.closeUnderReview();
     if (ui.view !== 'explore' || studyId) ui.goExplore(u.phase);
     else if (ui.phase !== u.phase) ui.setPhase(u.phase);
   } else {
+    if (ui.underReview) ui.closeUnderReview();
     ui.setView(u.view);
   }
   const cs = u.caseStudy ?? null;
@@ -135,7 +143,8 @@ export function useUrlSync() {
       if (next === last || (next === '#/' && last === '')) return;
       // A new place (view / AOI / explore phase) is a history entry; scrubbing years is not.
       const navigation = s.view !== prev.view || s.investigation.study?.id !== prev.investigation.study?.id || s.phase !== prev.phase
-        || s.caseStudy !== prev.caseStudy || s.profileOpen !== prev.profileOpen || !samePage(s.page, prev.page);
+        || s.caseStudy !== prev.caseStudy || s.profileOpen !== prev.profileOpen || !samePage(s.page, prev.page)
+        || s.underReview !== prev.underReview;
       const url = `${window.location.pathname}${window.location.search.replace(/[?&]mode=(live|demo)/, '')}${next}`;
       if (navigation) window.history.pushState(null, '', url);
       else window.history.replaceState(null, '', url);

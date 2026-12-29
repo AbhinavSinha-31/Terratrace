@@ -21,16 +21,21 @@ os.environ["TT_GEOCODER"] = "off"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app  # noqa: E402
+from app.main import app
+from app.providers import registry  # noqa: E402
 from app.services import analysis  # noqa: E402
 from app.services.explanation.service import fact_check  # noqa: E402
 from app.services.geometry import AoiError, bbox_polygon, validate_aoi  # noqa: E402
+from app.config import MAX_FOREST_CHANGE_AREA_KM2  # noqa: E402
 
 client = TestClient(app)
 REPO = Path(__file__).resolve().parents[2]
 SMALL = bbox_polygon((76.40, 11.00, 76.48, 11.08))  # ~77 km², Western Ghats
 METRIC_KEYS = {"summary", "events", "layers"}
-FEATURED = ["rondonia-frontier", "hasdeo-arand", "similipal", "silent-valley", "gurugram-urban"]
+ALL_FEATURED = ["rondonia-frontier", "hasdeo-arand", "similipal", "silent-valley", "gurugram-urban", "delhi-urban", "noida-urban",
+                "ghaziabad-urban"]
+# The published ones (shared/published.json): a hidden area is not served at all (tests/test_published.py).
+FEATURED = [a for a in ALL_FEATURED if registry.is_published(a)]
 
 
 # ----------------------------------------------------------------------------- no simulation anywhere
@@ -48,7 +53,7 @@ def test_featured_investigations_carry_no_metrics():
     assert [a["id"] for a in items] == FEATURED
     for a in items:
         assert not ({"kpis", "event_count", "total_loss_ha", "net_change_pct", "events"} & set(a)), f"{a['id']} carries metrics"
-        assert a["featured"] is True and a["geometry"]["type"] == "Polygon"
+        assert a["featured"] is True and a["geometry"]["type"] in ("Polygon", "MultiPolygon")
 
 
 def test_health_reports_live_mode_unconfigured():
@@ -68,9 +73,9 @@ def test_featured_analysis_unavailable_without_earth_engine(aid):
     # Deterministic AOI validation comes first, whatever the service state — on what is ANALYSED (a featured region's
     # declared subset, else the AOI itself).
     assert env["analysis_area"]["area_km2"] <= env["aoi"]["area_km2"]
-    if env["analysis_area"]["area_km2"] > 1500:
+    if env["analysis_area"]["area_km2"] > MAX_FOREST_CHANGE_AREA_KM2:
         assert env["reasonCode"] == "analysis_too_large" and env["error"]["retryable"] is False
-        assert "exceeds TerraTrace's 1,500 km² limit" in env["reason"]
+        assert f"exceeds TerraTrace's {MAX_FOREST_CHANGE_AREA_KM2:,.0f} km² limit" in env["reason"]
     else:
         assert env["reasonCode"] == "service_unavailable" and env["error"]["retryable"] is True
         assert env["reason"].startswith("Earth Engine analysis is temporarily unavailable")

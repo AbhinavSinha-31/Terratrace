@@ -20,7 +20,7 @@ export function ChatLauncher() {
     <>
       <button type="button" onClick={() => setOpen(!open)} aria-label={open ? 'Close chat' : 'Ask TerraTrace'} aria-expanded={open}
         data-testid="chat-launcher"
-        className="tt-press flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-accent px-3 text-[12px] font-medium text-[#03201d] shadow-[0_6px_18px_-6px_rgba(69,208,196,0.6)]">
+        className="tt-press flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-accent/10 px-3 text-[12px] font-medium text-accent shadow-[0_0_0_1px_rgba(69,208,196,0.4)] hover:bg-accent/15">
         {open ? <X size={14} /> : <MessageCircle size={14} />}
         <span>Ask TerraTrace</span>
       </button>

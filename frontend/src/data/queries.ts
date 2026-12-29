@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, client } from './client';
-import type { AnalysisBundle, AnalysisResult, CarbonSeries, ChangeEvent, ExplanationFacts, QuickScan, QuickScanSeason, StudyArea } from './contracts';
+import type { AnalysisBundle, AnalysisResult, CarbonSeries, ChangeEvent, ExplanationFacts, LulcChange, LulcMap, QuickScan, QuickScanSeason, StudyArea } from './contracts';
+import { rememberStudyAreas } from './studyAreaIndex';
 import { selectCandidate, useUi } from '../state/store';
 import { DEFAULT_ANALYSIS_WINDOW } from '../lib/time';
 import { pollDelay } from '../lib/poll';
 import { fmtKm2 } from '../lib/format';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../lib/limits';
+import { isPublished } from '../lib/published';
 
 /** Backend health: on page load, every 60 s, and when the tab regains focus. Not polled in a hidden tab: every check
  *  keeps the free-tier backend awake, so a forgotten tab would keep it running around the clock. */
@@ -52,6 +55,54 @@ export function useRunQuickScan(aoi: string | null, year: number | null, season:
     if (!aoi) return null;
     const doc = await client.runQuickScan(aoi, year, season);
     qc.setQueryData(quickScanKey(aoi, year, season), doc);
+    return doc;
+  };
+}
+
+/** Land-cover method (classes, colours, year range, limits). */
+export const useLulcConfig = () => useQuery({ queryKey: ['lulc-config'], queryFn: () => client.lulcConfig(), staleTime: Infinity, retry: 1 });
+
+/** Land-cover map of an area and year. Read-only: polls while PROCESSING; `useRunLulc` starts it. */
+export const lulcKey = (aoi: string | null, year: number | null) => ['lulc', aoi, year] as const;
+export const useLulc = (aoi: string | null, year: number | null) => {
+  const backend = useHealth().data?.backend;
+  return useQuery({
+    queryKey: lulcKey(aoi, year),
+    queryFn: aoi && year && backend !== false ? () => client.lulc(aoi, year) : skipToken,
+    staleTime: (q) => (q.state.data?.status === 'READY' ? Infinity : 0),
+    refetchInterval: (q) => (q.state.data?.status === 'PROCESSING' ? pollDelay(q.state.dataUpdateCount) : false),
+    retry: false,
+  });
+};
+
+export function useRunLulc() {
+  const qc = useQueryClient();
+  return async (aoi: string, year: number): Promise<LulcMap> => {
+    const doc = await client.lulc(aoi, year, true);
+    qc.setQueryData(lulcKey(aoi, year), doc);
+    return doc;
+  };
+}
+
+/** Every offered year of an area's land cover (read-only); refreshed by the panel when a map finishes. */
+export const useLulcSeries = (aoi: string | null) =>
+  useQuery({ queryKey: ['lulc-series', aoi], queryFn: aoi ? () => client.lulcSeries(aoi) : skipToken, staleTime: 0, retry: false });
+
+export const lulcChangeKey = (aoi: string | null, from: number | null, to: number | null) => ['lulc-change', aoi, from, to] as const;
+export const useLulcChange = (aoi: string | null, from: number | null, to: number | null) =>
+  useQuery({
+    queryKey: lulcChangeKey(aoi, from, to),
+    queryFn: aoi && from && to && from < to ? () => client.lulcChange(aoi, from, to) : skipToken,
+    staleTime: (q) => (q.state.data?.status === 'READY' ? Infinity : 0),
+    refetchInterval: (q) => (q.state.data?.status === 'PROCESSING' ? pollDelay(q.state.dataUpdateCount) : false),
+    retry: false,
+  });
+
+export function useRunLulcChange() {
+  const qc = useQueryClient();
+  return async (aoi: string, from: number, to: number): Promise<LulcChange> => {
+    const doc = await client.lulcChange(aoi, from, to, true);
+    qc.setQueryData(lulcChangeKey(aoi, from, to), doc);
     return doc;
   };
 }
@@ -157,9 +208,9 @@ export function useStudyCard(id: string): { status: CardStatus; detail: string |
       : s === 'READY' ? 'Analysis ready' : s === 'INVALID_ANALYSIS' ? 'Scientific validation required' : s === 'ERROR' ? 'Analysis failed'
       : s === 'UNAVAILABLE' ? 'Unavailable' : s === 'RUNNING' || s === 'PROCESSING' ? 'Processing' : null;
   // The status already says the area is too large; the detail adds the limit itself — the backend's interactive
-  // analysis limit (the value the check uses), never the larger selection limit (max_aoi_km2).
+  // analysis limit (MAX_FOREST_CHANGE_AREA_KM2, the value the check uses), never the larger selection limit (max_aoi_km2).
   const limitDetail = (max?: number | null) => {
-    const limit = max ?? health?.limits.interactive_max_km2;
+    const limit = max ?? MAX_FOREST_CHANGE_AREA_KM2;
     return limit ? `max ${fmtKm2(limit)} km²` : null;
   };
   const pairs = (ys: number[][] | undefined) => (ys?.length ? `unstable forest mask ${ys.map(([a, b]) => `${a}→${String(b).slice(2)}`).join(', ')}` : null);
@@ -206,7 +257,12 @@ export const useAreaContext = (aoi: string | null) => {
 export const useImageryAvailability = (aoi: string | null) =>
   useQuery({ queryKey: ['imagery-availability', aoi], queryFn: aoi ? () => client.imageryAvailability(aoi) : skipToken, staleTime: 10 * 60_000, retry: false });
 
-export const useStudyAreas = () => useQuery({ queryKey: ['study-areas'], queryFn: () => client.listStudyAreas(), staleTime: Infinity });
+export const useStudyAreas = () => useQuery({
+  queryKey: ['study-areas'],
+  // Hidden areas (shared/published.json) are dropped here too, so the offline copy of the registry cannot show them.
+  queryFn: async () => { const raw = await client.listStudyAreas(); const d = { ...raw, items: raw.items.filter((a) => isPublished(a.id)) }; rememberStudyAreas(d.items); return d; },
+  staleTime: Infinity,
+});
 
 type Win = { start: number; end: number };
 

@@ -26,6 +26,7 @@ from typing import Any, Callable
 from ..config import settings
 from ..lru import LRUDict
 from ..providers.earth_engine import provider as P
+from ..providers import registry
 from ..providers.earth_engine import quickscan as Q
 from . import analysis, land_metrics
 
@@ -374,6 +375,20 @@ def lst_range(doc: dict[str, Any]) -> tuple[float, float] | None:
     return (lst["p2_c"], lst["p98_c"]) if lst.get("status") == "READY" and lst.get("p2_c") is not None else None
 
 
+def withhold_uhi(aid: str | None, lst: dict[str, Any] | None) -> dict[str, Any] | None:
+    """A featured area whose heat-island figure is under review (registry field "uhi_withheld") serves its stored scans
+    without the UHI values: both UHI figures become status WITHHELD with the registry's reason, and the section carries
+    "uhi_withheld" so derived figures (land_metrics.uhi_vegetated, comparisons, chat facts) are withheld too. The stored
+    scan itself is untouched; removing the registry field brings the figures back."""
+    area = registry.get(aid, include_hidden=True) if aid else None   # withholding does not depend on publication
+    reason = (area or {}).get("uhi_withheld")
+    if not reason or not lst:
+        return lst
+    held = {"status": "WITHHELD", "reason": reason}
+    return {**lst, "uhi_withheld": reason, "uhi": {**held, "label": (lst.get("uhi") or {}).get("label", "Surface UHI")},
+            "uhi_vegetated": {**held, "label": "Surface UHI against vegetated land"}}
+
+
 def present(doc: dict[str, Any]) -> dict[str, Any]:
     """A stored scan as the API serves it: its map layers, the date window of every dataset and the disclaimer. All are
     derived from the scan's year and season when served, so scans stored before they existed show them too."""
@@ -392,6 +407,7 @@ def present(doc: dict[str, Any]) -> dict[str, Any]:
         out["landcover"]["advisor_classes"] = land_metrics.advisor_classes(out["landcover"])
     if out["lst"] and out["lst"].get("status") == "READY":
         out["lst"]["uhi_vegetated"] = land_metrics.uhi_vegetated(out["lst"], out["landcover"])
+    out["lst"] = withhold_uhi(doc.get("aoi_id"), out["lst"])
     if doc.get("carbon"):
         out["carbon"] = {**doc["carbon"], "components": [dated(c, "cci") if c.get("id") == "agb_trees" else c
                                                          for c in doc["carbon"]["components"]]}

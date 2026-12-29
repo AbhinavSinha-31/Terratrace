@@ -1,10 +1,11 @@
 import { useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Eraser, Hexagon, SquareDashed, Trees } from 'lucide-react';
+import { ArrowRight, Eraser, Hexagon, Map as MapIcon, SquareDashed, Trees } from 'lucide-react';
 import { client } from '../../data/client';
-import { useAreaContext, useCandidateRegistration, useHealth } from '../../data/queries';
+import { useAreaContext, useCandidateRegistration, useHealth, useLulcConfig } from '../../data/queries';
 import { fmtShare } from '../../lib/format';
+import { MAX_FOREST_CHANGE_AREA_KM2 } from '../../lib/limits';
 import { selectCandidate, useAnalysisWindow, useUi } from '../../state/store';
 import { geometryAreaKm2, geometryCentroid, fmtLatLon } from '../../lib/geo';
 import { DEFAULT_YEARS, sourceLabel } from '../../lib/time';
@@ -53,6 +54,30 @@ function SelectionReference() {
 }
 
 /**
+ * "Map land cover": opens the area's Land tab WITHOUT running the forest analysis, so a whole city up to the land-cover
+ * limit (backend/config.toml [lulc] max_aoi_km2) can be mapped even when it is above the forest-analysis limit.
+ */
+function LandCoverAction({ selection, area }: { selection: NonNullable<ReturnType<typeof selectCandidate>>; area: number }) {
+  const reg = useCandidateRegistration();
+  const cfg = useLulcConfig().data;
+  const max = cfg?.max_aoi_km2 ?? 3000;
+  const tooLarge = area > max;
+  const open = () => {
+    if (!reg.data) return;
+    const ui = useUi.getState();
+    ui.openAnalysis(reg.data.id, { name: selection.name ?? reg.data.name, geometry: selection.geometry, run: false });
+    ui.setTab('land');
+  };
+  return (
+    <div data-testid="map-land-cover">
+      <Button variant="secondary" block disabled={!reg.data || tooLarge} onClick={open} icon={<MapIcon size={15} />}>Map land cover</Button>
+      {tooLarge && <p className="mt-1.5 text-[11px] leading-snug text-warn">Land-cover maps are limited to {max.toLocaleString()} km²; this area is {area.toLocaleString('en-US', { maximumFractionDigits: 0 })} km². Pick a smaller administrative area or draw part of it.</p>}
+      {reg.isError && !tooLarge && <p className="mt-1.5 text-[11px] leading-snug text-warn">This area could not be registered{(reg.error as Error)?.message ? `: ${(reg.error as Error).message}` : '.'}</p>}
+    </div>
+  );
+}
+
+/**
  * SELECTED AREA. Regression (2026-10-10): clearing a selection crashed the app ("Cannot read properties of null
  * (reading 'geometry')") — the panel's exit animation keeps it mounted after the selection becomes null. The panel
  * now keeps the last selection while it animates out, so it never renders without one.
@@ -85,9 +110,9 @@ function SelectionPanelBody({ selection }: { selection: NonNullable<ReturnType<t
   const tooSmall = area < min;
   const eeReady = health?.analysis.status === 'ready';
   const backendDown = health && !health.backend;
-  // Largest area the backend can analyse interactively (public limit from /api/health; never silently reduced).
-  const interactiveMax = health?.limits.interactive_max_km2;
-  const tooHeavy = !tooLarge && interactiveMax !== undefined && area > interactiveMax;
+  // Largest area the backend analyses for forest change (shared/limits.json, the value the backend enforces).
+  const interactiveMax = MAX_FOREST_CHANGE_AREA_KM2;
+  const tooHeavy = !tooLarge && area > interactiveMax;
   // Every area can be analysed (no forest / latitude refusal). Only a geometry the backend cannot accept blocks Run.
   const invalidShape = !tooLarge && !tooSmall && !tooHeavy && preview.data && !preview.data.valid && preview.data.message ? preview.data : null;
   const blocked = tooLarge || tooSmall || tooHeavy || !!invalidShape || !!backendDown;
@@ -154,6 +179,7 @@ function SelectionPanelBody({ selection }: { selection: NonNullable<ReturnType<t
         >
           {eeReady || !health ? 'Analyze forest change' : 'Open area · imagery only'}
         </Button>
+        <LandCoverAction selection={selection} area={area} />
         <div className="flex items-center justify-between">
           <Badge tone={eeReady ? 'forest' : 'warn'}>{eeReady ? 'Earth Engine ready' : 'Analysis unavailable'}</Badge>
           <div className="flex gap-1">
