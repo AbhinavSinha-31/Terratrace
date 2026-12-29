@@ -213,7 +213,15 @@ async function run(label, { offline }) {
   const cards = await page.locator('.tt-card button[aria-label^="Open featured investigation"]').allInnerTexts();
   // Delhi and Ghaziabad are hidden (shared/published.json) while their analysis is under review.
   check(cards.length === 6, `${label}: six featured investigations (four forest sites + the Gurugram and Noida urban areas)`);
-  check(cards.some((c) => /Noida/.test(c)) && !cards.some((c) => /Delhi|Ghaziabad/.test(c)), `${label}: Noida card shown, no Delhi or Ghaziabad card`);
+  // By card identity, not free text: a published card's own description may name a neighbouring city ("east of
+  // Delhi"). The ids and names come from the card itself and must match shared/published.json exactly.
+  const shownIds = await page.locator('.tt-card[data-featured-id]').evaluateAll((els) => els.map((e) => e.getAttribute('data-featured-id')));
+  const names = await page.locator('.tt-card button[aria-label^="Open featured investigation"]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  const hiddenNames = registry.items.filter((a) => HIDDEN.includes(a.id)).map((a) => a.name);
+  check(shownIds.includes('noida-urban') && names.some((n) => /: Noida\b/.test(n))
+    && !shownIds.some((id) => HIDDEN.includes(id)) && !names.some((n) => /: (Delhi|Ghaziabad)\b/.test(n))
+    && !cards.some((c) => hiddenNames.some((h) => c.includes(h))),
+    `${label}: Noida card shown, no Delhi or Ghaziabad card`, `ids: ${shownIds.join(', ')}`);
   if (!offline) {
     const api = await page.evaluate(async (hidden) => {
       const ids = (await (await fetch('/api/study-areas')).json()).items.map((a) => a.id);
