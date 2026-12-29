@@ -41,7 +41,7 @@ export function AnalysisErrorPanel({ error, onRetry }: { error: { code?: string;
   const c = useUi((s) => s.investigation.comparisonYear);
   const title = error.code === 'earth_engine_unreachable' ? 'Earth Engine could not be reached'
     : error.code === 'earth_engine_throttled' ? 'Earth Engine is throttling requests'
-    : error.code === 'analysis_timeout' || error.code === 'analysis_failed' ? 'Analysis could not be completed'
+    : error.code === 'analysis_timeout' || error.code === 'analysis_failed' || error.code === 'earth_engine_memory_limit' ? 'Analysis could not be completed'
     : error.code === 'analysis_too_large' ? 'Analysis area exceeds the interactive limit'
     : error.code && AREA_REFUSALS.has(error.code) ? 'Area size or shape not accepted' : 'Analysis unavailable';
   // Retry only when it can succeed: the backend says so (retryable), or a refusal code says it cannot.

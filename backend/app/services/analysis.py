@@ -38,7 +38,7 @@ from ..config import settings
 from ..errors import diagnostics, public_error
 from ..lru import LRUDict
 from ..providers import registry
-from ..providers.earth_engine.provider import RESTRICTED_MODE, EarthEngineError, provider as ee_provider
+from ..providers.earth_engine.provider import RESTRICTED_MODE, EarthEngineError, is_memory_limit, provider as ee_provider
 from . import context as area_context
 from . import science as sc
 from .geometry import Aoi, AoiError, validate_aoi
@@ -231,6 +231,9 @@ def classify_failure(e: BaseException) -> str:
         return "earth_engine_unreachable"
     if any(m in text for m in THROTTLE_MARKERS):
         return "earth_engine_throttled"
+    # Reaches here only after the provider's single per-year fallback also ran out of memory (or a later stage did).
+    if is_memory_limit(e):
+        return "earth_engine_memory_limit"
     return "analysis_failed"
 
 
