@@ -75,6 +75,16 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const drawBtn = useRef<HTMLDivElement>(null);
+  // The placeholder follows the bar's own width (not the viewport): a narrow bar (phones) gets the shortest wording,
+  // so it is never clipped. The accessible name always carries the full description.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 420));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const featured = useStudyAreas().data;
   const drawTool = useUi((s) => s.drawTool);
   const selection = useUi(selectCandidate);
@@ -180,13 +190,14 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
           else if (e.key === 'Enter') { e.preventDefault(); void submit(); }
           else if (e.key === 'Escape') { setOpen(false); input.current?.blur(); }
         }}
-        placeholder="Search a place, city, forest or coordinates"
-        aria-label="Search Earth"
+        // Short enough to read in full beside Draw Area (the hero column is ~520 px); the full scope is in the label.
+        placeholder={narrow ? 'Search places' : 'Search places or coordinates'}
+        aria-label="Search Earth: a place, city, forest or coordinates"
         role="combobox"
         aria-expanded={showList}
         aria-controls="tt-search-list"
         aria-autocomplete="list"
-        className="h-full min-w-0 flex-1 bg-transparent px-2 text-[13.5px] text-ink placeholder:text-ink-3 focus:outline-none"
+        className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-[13.5px] text-ink placeholder:text-ink-3 focus:outline-none"
       />
       {loading && <Loader2 size={15} className="mr-1 animate-spin text-ink-3" />}
       {q && !loading && (
@@ -208,7 +219,7 @@ export function SearchBar({ compact = false }: { compact?: boolean }) {
           className={`tt-press flex h-10 items-center gap-2 rounded-l-md px-3.5 text-[12.5px] font-medium shadow-[0_0_0_1px_rgba(69,208,196,0.5)] ${drawTool ? 'bg-accent text-[#03201d]' : 'text-accent hover:bg-accent/10'}`}
         >
           <SquareDashed size={16} />
-          <span className="hidden @[520px]:inline">{drawTool ? 'Drawing…' : 'Draw Area'}</span>
+          <span className="hidden @[440px]:inline">{drawTool ? 'Drawing…' : 'Draw Area'}</span>
         </button>
         <button
           aria-label="Drawing options"
