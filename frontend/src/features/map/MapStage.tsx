@@ -145,11 +145,10 @@ export function MapStage() {
   );
 }
 
-/** Two restrained orbital rings with a slow satellite node, drawn around the landing globe. */
+/** One faint orbital ring around the landing globe (a quiet frame; no animated decoration). */
 function OrbitOverlay() {
   const v = useMapRegistry((s) => s.view);
   const primary = useMapRegistry((s) => s.primary);
-  const reduced = useUi((s) => s.reducedMotion);
   if (!primary || v.zoom > 3.3) return null;
   const c = primary.map.project(primary.map.getCenter());
   const r = (512 * 2 ** v.zoom) / (2 * Math.PI);
@@ -159,26 +158,12 @@ function OrbitOverlay() {
       <defs>
         <linearGradient id="orbit-g" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#45d0c4" stopOpacity="0" />
-          <stop offset="0.5" stopColor="#45d0c4" stopOpacity="0.45" />
+          <stop offset="0.5" stopColor="#45d0c4" stopOpacity="0.22" />
           <stop offset="1" stopColor="#45d0c4" stopOpacity="0" />
         </linearGradient>
       </defs>
       <g transform={`translate(${c.x} ${c.y}) rotate(-18)`}>
         <ellipse rx={r * 1.32} ry={r * 0.36} fill="none" stroke="url(#orbit-g)" strokeWidth="1" />
-        <ellipse rx={r * 1.18} ry={r * 0.62} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="1" transform="rotate(38)" />
-        {!reduced && (
-          // A small satellite (body + two solar panels, turned along its orbit) — clearly not a stray dot.
-          <g data-testid="orbit-satellite">
-            <animateMotion dur="26s" repeatCount="indefinite" rotate="auto" path={`M ${r * 1.32} 0 A ${r * 1.32} ${r * 0.36} 0 1 1 ${-r * 1.32} 0 A ${r * 1.32} ${r * 0.36} 0 1 1 ${r * 1.32} 0`} />
-            <circle r="9" fill="#45d0c4" opacity="0.14" />
-            <line x1="0" y1="-3" x2="0" y2="-4.2" stroke="#9fe9e2" strokeWidth="0.8" />
-            <line x1="0" y1="3" x2="0" y2="4.2" stroke="#9fe9e2" strokeWidth="0.8" />
-            <rect x="-2.4" y="-10.2" width="4.8" height="6" rx="0.6" fill="#1b6f88" stroke="#7fd6ff" strokeWidth="0.6" />
-            <rect x="-2.4" y="4.2" width="4.8" height="6" rx="0.6" fill="#1b6f88" stroke="#7fd6ff" strokeWidth="0.6" />
-            <rect x="-3" y="-3" width="6" height="6" rx="1" fill="#e9fffc" />
-            <circle cx="3.6" r="0.9" fill="#45d0c4" />
-          </g>
-        )}
       </g>
     </svg>
   );
