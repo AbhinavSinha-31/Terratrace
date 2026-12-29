@@ -12,8 +12,17 @@ by hand. A new export replaces them.
 | `ghaziabad/` | Ghaziabad, `ghaziabad-urban` | **no, withheld** | under review |
 
 Publication is decided only by `shared/published.json`. A withheld area is hidden from the site: no card, no
-search result, 404 from the API, "Analysis under review" on its routes. Its files are also left out of every
-production build (`frontend/vite.config.ts`).
+search result, 404 from the API, "Analysis under review" on its routes.
+
+**Site copies exist only for published areas.** The export script writes this archival copy for every city, and the
+site copy (`frontend/public/case-studies/<case_study>/case-study.json`) only when the area is published. Withheld
+areas have no site copy in the source tree, and every production build also checks that no withheld case-study file
+reaches it (`frontend/vite.config.ts`). The former site copies of Delhi and Ghaziabad were byte-identical to the files
+here and were removed from `frontend/public` (2026-12-29); they remain in the Git history.
+
+**These archival files are publicly accessible.** This folder is part of the public GitHub repository, so anyone can
+read the withheld Delhi and Ghaziabad results here. That is deliberate: they are kept as an open reproducibility and
+audit record. The site does not show them, and the caveats below apply to anyone who reads them.
 
 ## Withheld results are not validated
 

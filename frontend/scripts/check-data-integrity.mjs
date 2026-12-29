@@ -150,7 +150,9 @@ function checkPublication() {
   // Markers = long strings of a hidden study that NO published study shares (shared method caveats are not hidden content).
   const strings = (doc) => { const out = []; const walk = (v) => { if (typeof v === 'string') { if (v.length >= 40) out.push(v); } else if (v && typeof v === 'object') Object.values(v).forEach(walk); }; walk(doc); return out; };
   const shownText = new Set(shownSlugs.flatMap((sl) => strings(readJson(`frontend/public/case-studies/${sl}/case-study.json`))));
-  const markers = hiddenSlugs.flatMap((sl) => strings(readJson(`frontend/public/case-studies/${sl}/case-study.json`)).filter((t) => !shownText.has(t)).slice(0, 25));
+  // A hidden study has no site copy in frontend/public: its markers come from the archival copy (analysis/outputs).
+  check(hiddenSlugs.every((sl) => !existsSync(new URL(`frontend/public/case-studies/${sl}/`, ROOT))), 'source tree: no site copy of a hidden case study in frontend/public', hiddenSlugs.join(', '));
+  const markers = hiddenSlugs.flatMap((sl) => strings(readJson(`analysis/outputs/city-case-studies/${sl}/case-study.json`)).filter((t) => !shownText.has(t)).slice(0, 25));
   const files = [];
   const list = (u) => { for (const e of readdirSync(u, { withFileTypes: true })) { const c = new URL(e.name + (e.isDirectory() ? '/' : ''), u); if (e.isDirectory()) list(c); else if (/\.(js|json|html|css|txt|map)$/.test(e.name)) files.push(c); } };
   list(dist);

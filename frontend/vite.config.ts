@@ -63,8 +63,9 @@ function productionSiteConfig(env: Record<string, string>): Plugin {
 
 /**
  * Production builds leave out every featured area hidden in the repository's shared/published.json (the one flag per
- * area that the backend and src/lib/published.ts read too): its case-study folder (public/case-studies/<id>/, whose
- * kept copy is analysis/outputs/city-case-studies/<id>/) is deleted from the output, and its entry is removed from the
+ * area that the backend and src/lib/published.ts read too): its case-study folder (public/case-studies/<id>/ — normally
+ * absent, since backend/scripts/export_city_case_studies.py writes a site copy only for published areas; the archival
+ * copy is analysis/outputs/city-case-studies/<id>/) is deleted from the output if present, and its entry is removed from the
  * output's data/featured.json (the offline copy of the registry). The build then searches the output and FAILS if any
  * file of a hidden case study is still there. The dev server still serves everything (the app shows
  * "Analysis under review" for hidden areas either way).

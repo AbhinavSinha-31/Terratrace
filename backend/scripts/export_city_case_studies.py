@@ -4,9 +4,10 @@
     .venv/Scripts/python scripts/export_city_case_studies.py noida-urban   # one city
 
 Read-only: reads the stored any-city land-cover maps (backend .cache/lulc, current method version) of one featured
-investigation and writes analysis/outputs/city-case-studies/<case_study>/case-study.json (the kept copy) and the same
-file to frontend/public/case-studies/<case_study>/ (the site's copy). It never starts Earth Engine work. An area hidden in
-shared/published.json is exported too: the production build leaves its site copy out (frontend/vite.config.ts).
+investigation and writes analysis/outputs/city-case-studies/<case_study>/case-study.json (the kept, archival copy) and,
+ONLY for an area published in shared/published.json, the same file to frontend/public/case-studies/<case_study>/ (the
+site's copy). It never starts Earth Engine work. A hidden area gets the archival copy only; a stale site copy of a hidden
+area is reported, never deleted by this script (the production build leaves it out either way: frontend/vite.config.ts).
 A city is skipped (exit status 1) unless every offered year and the first→last change are stored with the current
 method — a page is never built from part of a series or from another area's results.
 
@@ -166,6 +167,12 @@ def headlines(series: list[dict], change: dict, names: dict[str, str]) -> list[d
     return out
 
 
+def destinations(aid: str, case_study: str) -> list[Path]:
+    """Where an export is written: always the archival copy; the site copy only for a published area."""
+    roots = (KEPT, OUT) if registry.is_published(aid) else (KEPT,)
+    return [root / case_study / "case-study.json" for root in roots]
+
+
 def export(aid: str) -> bool:
     spec = CITIES[aid]
     area = registry.get(aid, include_hidden=True)
@@ -214,13 +221,16 @@ def export(aid: str) -> bool:
         "caveats": COMMON_CAVEATS, "limitations": COMMON_LIMITATIONS, "notes": spec["notes"],
     }
     text = json.dumps(doc, indent=1, ensure_ascii=False) + "\n"
-    for root in (KEPT, OUT):
-        dest = root / spec["case_study"] / "case-study.json"
+    for dest in destinations(aid, spec["case_study"]):
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
         print(f"{aid}: wrote {dest.relative_to(REPO_DIR)}")
     if not registry.is_published(aid):
-        print(f"{aid}: hidden in shared/published.json — the production build leaves the site copy out")
+        print(f"{aid}: hidden in shared/published.json — archival copy only, no site copy written")
+        stale = OUT / spec["case_study"] / "case-study.json"
+        if stale.exists():
+            print(f"{aid}: WARNING a site copy of this hidden area exists ({stale.relative_to(REPO_DIR)}); "
+                  "remove it from the source tree (the production build leaves it out)")
     for h in doc["headlines"]:
         print(f"   {h['value']:>12}  {h['title']} — {h['text']}")
     return True
