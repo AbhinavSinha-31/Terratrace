@@ -70,6 +70,12 @@ def _float(name: str, default: float) -> float:
         return default
 
 
+def _secret(name: str) -> str | None:
+    """A secret from the environment without surrounding whitespace (a value pasted into a hosting dashboard often
+    ends in a newline or space, which would make an invalid Authorization header). None when unset or blank."""
+    return (os.environ.get(name) or "").strip() or None
+
+
 _CACHE_DIR = Path(os.environ.get("TT_CACHE_DIR") or BACKEND_DIR / ".cache")
 
 
@@ -161,9 +167,10 @@ class Settings:
     # Forest Change on the Cloudflare Worker (providers/forest_worker.py). BOTH must be set to use it; otherwise the
     # analysis runs on Earth Engine from this process as before. The URL is the Worker's origin (https only, no path);
     # the token is the Worker's TT_API_TOKEN — a server-side secret, sent only in the Authorization header of requests
-    # to the Worker, never logged, never returned to a browser (repr=False keeps it out of any settings dump).
+    # to the Worker, never logged, never returned to a browser (repr=False keeps it out of any settings dump). Surrounding
+    # whitespace (a pasted trailing newline or space) is removed when it is read.
     forest_worker_url: str | None = (os.environ.get("TT_FOREST_WORKER_URL") or "").strip().rstrip("/") or None
-    forest_worker_token: str | None = field(default=os.environ.get("TT_FOREST_WORKER_TOKEN") or None, repr=False)
+    forest_worker_token: str | None = field(default=_secret("TT_FOREST_WORKER_TOKEN"), repr=False)
 
     # Supabase accounts (app/auth.py). The backend only VERIFIES access tokens; it never holds the service_role key.
     # New projects sign tokens with asymmetric keys (published at SUPABASE_URL/auth/v1/.well-known/jwks.json); older ones

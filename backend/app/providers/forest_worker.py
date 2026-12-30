@@ -26,6 +26,10 @@ from ..config import settings
 from .earth_engine.provider import EarthEngineError
 
 log = logging.getLogger("terratrace.forest_worker")
+# httpcore (under httpx) logs failed header writes at DEBUG with the exception text, which quotes the offending header
+# value — for a malformed Authorization header, the Worker token. Keep it to warnings in every process that can send
+# the token (app/main.py already does the same for httpx's request-URL lines).
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 # Worker job API (cloudflare/forest-worker/src/http.js)
 JOB_PATH = "/api/jobs/forest-change"

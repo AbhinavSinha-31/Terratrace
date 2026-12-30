@@ -308,3 +308,132 @@ def test_worker_tile_client_sends_the_token_only_to_the_worker(configured):
     status, body, h = asyncio.run(forest_worker.tile("silent-valley", "change", 2025, 12, 1, 2, 2019, transport=httpx.MockTransport(handler)))
     assert (status, body, h) == (200, PNG, {"x-tt-tile-cache": "hit"})
     assert seen == [(f"{URL}/api/tiles/silent-valley/change/2025/12/1/2?baseline=2019", f"Bearer {TOKEN}")]
+
+
+# ------------------------------------------------------------------------------------------------- token handling
+# A token pasted into a hosting dashboard often ends in a newline or space. It is stripped when read; a malformed
+# header that still reached the client must never put the token in a log line, an error message or a response.
+GOOD = "good-token-" + "y" * 30
+PASTED = (GOOD + "\n", GOOD + " ", "  " + GOOD + "\r\n", "\t" + GOOD)
+
+
+def test_the_token_is_read_without_surrounding_whitespace(monkeypatch):
+    from app import config
+    for raw in PASTED:
+        monkeypatch.setenv("TT_FOREST_WORKER_TOKEN", raw)
+        assert config._secret("TT_FOREST_WORKER_TOKEN") == GOOD, repr(raw)
+    for blank in ("", "   ", "\n"):
+        monkeypatch.setenv("TT_FOREST_WORKER_TOKEN", blank)
+        assert config._secret("TT_FOREST_WORKER_TOKEN") is None
+    monkeypatch.delenv("TT_FOREST_WORKER_TOKEN")
+    assert config._secret("TT_FOREST_WORKER_TOKEN") is None
+
+
+def test_settings_strip_a_pasted_token_and_enable_the_worker():
+    """The real settings object, in a fresh process, from an environment value ending in a newline."""
+    import subprocess
+    import sys
+    code = ("from app.config import settings; from app.providers import forest_worker as fw; "
+            f"print(settings.forest_worker_token == {GOOD!r}, fw.enabled(), {GOOD!r} in repr(settings))")
+    env = {**os.environ, "TT_FOREST_WORKER_TOKEN": GOOD + " \n", "TT_FOREST_WORKER_URL": URL}
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1], env=env,
+                         capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().splitlines()[-1] == "True True False", out.stderr[-500:]
+
+
+@pytest.fixture
+def real_worker():
+    """A real HTTP server on 127.0.0.1 that accepts exactly `Bearer GOOD` (anything else: 401)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, status, body, ctype="application/json"):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("content-type", ctype)
+            self.send_header("content-length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _route(self):
+            seen.append(self.headers.get("authorization"))
+            if self.headers.get("authorization") != f"Bearer {GOOD}":
+                return self._send(401, {"error": {"code": "unauthorized", "message": "Missing or invalid bearer token."}})
+            if self.command == "POST" and self.path == forest_worker.JOB_PATH:
+                self.rfile.read(int(self.headers.get("content-length") or 0))
+                return self._send(202, {"jobId": "j-1", "status": "QUEUED"})
+            if self.path == "/api/jobs/j-1":
+                return self._send(200, {"status": "READY", "step": None})
+            if self.path == "/api/jobs/j-1/result":
+                return self._send(200, RESULT)
+            if self.path.startswith("/api/tiles/"):
+                return self._send(200, PNG, "image/png")
+            return self._send(404, {"error": {"code": "not_found"}})
+
+        do_GET = do_POST = _route
+
+        def log_message(self, *a):
+            pass
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_port}", seen
+    srv.shutdown()
+
+
+def _use(monkeypatch, url, token):
+    monkeypatch.setattr(forest_worker, "settings", SimpleNamespace(forest_worker_url=url, forest_worker_token=token))
+
+
+def test_a_correctly_formatted_token_authenticates_over_a_real_connection(real_worker, monkeypatch):
+    import asyncio
+    url, seen = real_worker
+    _use(monkeypatch, url, GOOD)
+    assert forest_worker.enabled()
+    assert forest_worker.WorkerClient(sleep=lambda s: None).analyze(AOI, "silent-valley", "SV", 2018, 2025) == RESULT
+    assert asyncio.run(forest_worker.tile("silent-valley", "forest", 2025, 12, 1, 2, None))[:2] == (200, PNG)
+    assert seen and all(h == f"Bearer {GOOD}" for h in seen)
+
+
+def test_a_pasted_token_authenticates_once_read(real_worker, monkeypatch):
+    from app import config
+    url, seen = real_worker
+    for raw in PASTED:
+        monkeypatch.setenv("TT_FOREST_WORKER_TOKEN", raw)
+        _use(monkeypatch, url, config._secret("TT_FOREST_WORKER_TOKEN"))
+        assert forest_worker.WorkerClient(sleep=lambda s: None).analyze(AOI, "silent-valley", "SV", 2018, 2025) == RESULT, repr(raw)
+    assert all(h == f"Bearer {GOOD}" for h in seen)
+
+
+def test_a_wrong_token_is_refused_without_echoing_it(real_worker, monkeypatch):
+    url, _ = real_worker
+    wrong = "wrong-token-" + "z" * 30
+    _use(monkeypatch, url, wrong)
+    with pytest.raises(EarthEngineError) as e:
+        forest_worker.WorkerClient(sleep=lambda s: None).analyze(AOI, "silent-valley", "SV", 2018, 2025)
+    assert e.value.code == "worker_unavailable" and "401" in e.value.message and wrong not in str(e.value)
+
+
+def test_the_http_library_never_logs_authorization_details():
+    """Set on the loggers themselves (not inherited from whatever the root logger happens to be)."""
+    import logging
+    assert logging.getLogger("httpcore").level >= logging.WARNING
+    assert logging.getLogger("httpx").level >= logging.WARNING
+
+
+def test_a_malformed_token_never_reaches_logs_messages_or_responses(real_worker, monkeypatch, caplog, tile_env):
+    """Even with DEBUG logging, a token with a newline (were it to bypass the stripping) leaks nowhere."""
+    import logging
+    url, _ = real_worker
+    for bad in (GOOD + "\n", GOOD + " "):
+        _use(monkeypatch, url, bad)
+        caplog.clear()
+        caplog.set_level(logging.DEBUG)
+        with pytest.raises(EarthEngineError) as e:
+            forest_worker.WorkerClient(sleep=lambda s: None).analyze(AOI, "silent-valley", "SV", 2018, 2025)
+        assert e.value.code == "worker_unreachable" and GOOD not in str(e.value)
+        r = client.get(f"/api/tiles/silent-valley/forest/2025/12/{_uniq()}/1927")
+        assert r.status_code == 503 and GOOD not in r.text and GOOD not in json.dumps(dict(r.headers))
+        logged = "\n".join(f"{rec.name} {rec.getMessage()} {rec.exc_text or ''}" for rec in caplog.records)
+        assert GOOD not in logged, "the token appeared in a log record"
