@@ -37,7 +37,7 @@ from typing import Any
 from ..config import settings
 from ..errors import diagnostics, public_error
 from ..lru import LRUDict
-from ..providers import registry
+from ..providers import forest_worker, registry
 from ..providers.earth_engine.provider import RESTRICTED_MODE, EarthEngineError, is_memory_limit, provider as ee_provider
 from . import context as area_context
 from . import science as sc
@@ -492,7 +492,11 @@ def _execute(job: Job) -> None:
             job.finish(_envelope(aid, aoi, b, c, "UNAVAILABLE", code="earth_engine_unreachable"))
             return
         deadline = t0 + _job_budget()   # the provider stops at its next stage once this passes
-        result = ee_provider.analyze(geom, aid, aoi["name"], b, c, deadline=deadline, on_stage=job.enter)
+        if forest_worker.enabled():   # same result document, computed by the Cloudflare Worker (parity-tested)
+            result = forest_worker.client.analyze(geom, aid, aoi["name"], b, c, deadline=deadline, on_stage=job.enter,
+                                                  cancelled=job.cancel.is_set)
+        else:
+            result = ee_provider.analyze(geom, aid, aoi["name"], b, c, deadline=deadline, on_stage=job.enter)
         # Deterministic scientific outcomes (READY / UNAVAILABLE / INVALID_ANALYSIS) are cached per method version —
         # also when the job was already reported as timed out or cancelled, so a Retry returns it without recomputing.
         if result.get("status") in ("READY", "UNAVAILABLE", "INVALID_ANALYSIS") and not result.get("diagnostic"):
@@ -509,7 +513,8 @@ def _execute(job: Job) -> None:
     except EarthEngineError as e:
         log.warning("[%s] Earth Engine error %s — %s", job.id, e.code, e.message)
         code = {"no_imagery": "insufficient_imagery", "ee_unconfigured": "service_unavailable", "ee_init_failed": "service_unavailable",
-                "analysis_timeout": "analysis_timeout"}.get(e.code, classify_failure(e))
+                "analysis_timeout": "analysis_timeout", "worker_unreachable": "service_unavailable",
+                "worker_unavailable": "service_unavailable"}.get(e.code, classify_failure(e))
         status = "UNAVAILABLE" if code in ("insufficient_imagery", "service_unavailable", "earth_engine_unreachable") else "ERROR"
         job.finish(_envelope(aid, aoi, b, c, status, code=code,
                              diag=diagnostics(stage=job.provider_stage, error_type=e.code, elapsed_s=round(time.monotonic() - t0, 1))))
@@ -619,7 +624,8 @@ def _load_history(key: str) -> dict[str, Any] | None:
 def _compute_history(aid: str, aoi: dict[str, Any], b: int, c: int, key: str) -> dict[str, Any]:
     t0 = time.monotonic()
     geom = validate_aoi(analysis_target(aoi)["geometry"], enforce_limits=False)
-    raw = ee_provider.analyze(geom, aid, aoi["name"], b, c, deadline=t0 + _job_budget(), scope="history")
+    engine = forest_worker.client if forest_worker.enabled() else ee_provider
+    raw = engine.analyze(geom, aid, aoi["name"], b, c, deadline=t0 + _job_budget(), scope="history")
     doc = {k: raw.get(k) for k in ("years", "periods", "history", "quality_years")}
     doc.update(method_version=sc.METHOD_VERSION, aoi_id=aid, window=[b, c])
     _history[key] = doc

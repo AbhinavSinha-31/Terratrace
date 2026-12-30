@@ -158,6 +158,13 @@ class Settings:
     # Earth Engine request deadline for ONE quick scan while the project is in restricted mode (slower, not blocked).
     quickscan_restricted_deadline_s: float = _float("TT_QUICKSCAN_RESTRICTED_DEADLINE_S", 900.0)
 
+    # Forest Change on the Cloudflare Worker (providers/forest_worker.py). BOTH must be set to use it; otherwise the
+    # analysis runs on Earth Engine from this process as before. The URL is the Worker's origin (https only, no path);
+    # the token is the Worker's TT_API_TOKEN — a server-side secret, sent only in the Authorization header of requests
+    # to the Worker, never logged, never returned to a browser (repr=False keeps it out of any settings dump).
+    forest_worker_url: str | None = (os.environ.get("TT_FOREST_WORKER_URL") or "").strip().rstrip("/") or None
+    forest_worker_token: str | None = field(default=os.environ.get("TT_FOREST_WORKER_TOKEN") or None, repr=False)
+
     # Supabase accounts (app/auth.py). The backend only VERIFIES access tokens; it never holds the service_role key.
     # New projects sign tokens with asymmetric keys (published at SUPABASE_URL/auth/v1/.well-known/jwks.json); older ones
     # with the legacy HS256 "JWT secret". Either is enough. Neither set: endpoints that need a signed-in user answer 503.

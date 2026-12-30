@@ -105,6 +105,11 @@ def _store(key: str, data: bytes) -> None:
         evict()
 
 
+def store(key: str, data: bytes) -> None:
+    """Keep a tile fetched elsewhere (the Forest Worker) in this cache, like a fetched one."""
+    _store(key, data)
+
+
 def evict(limit_bytes: int | None = None) -> int:
     """Delete the oldest cached tiles until the cache is under 90 % of its limit. Returns files removed."""
     limit = settings.tile_cache_mb * 1024 * 1024 if limit_bytes is None else limit_bytes

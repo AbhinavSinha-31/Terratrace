@@ -14,7 +14,7 @@ from .. import ratelimit
 from ..auth import AuthUser, require_user
 from ..config import settings
 from ..errors import public_error
-from ..providers import registry
+from ..providers import forest_worker, registry
 from ..providers.ai import claude
 from ..providers.earth_engine import lulc as lulc_ee, quickscan as qs_ee
 from ..providers.earth_engine.provider import CONTEXT_LAYERS, EarthEngineError, layer_key, provider as ee_provider
@@ -46,6 +46,42 @@ def _tile_response(data: bytes) -> Response:
     return Response(data, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
 
 
+def _check_tile_limit(request: Request) -> None:
+    """The client's limit on tiles that need computing (cached tiles are never limited): 429 with Retry-After."""
+    retry_after = ratelimit.limiter.check(ratelimit.client_of(request), "tiles")
+    if retry_after is not None:
+        log.warning("Tile rate limit reached for %s", ratelimit.client_of(request))
+        e = public_error("rate_limited")
+        raise HTTPException(status_code=429, detail={**e, "message": e["user_message"]},
+                            headers={"Retry-After": str(int(retry_after + 0.999))})
+
+
+async def _serve_worker_tile(request: Request, key: str, aid: str, kind: str, year: int, z: int, x: int, y: int,
+                             baseline: int | None) -> Response | None:
+    """A forest tile from the Cloudflare Worker (R2-cached there; providers/forest_worker.py), in _serve_tile's order:
+    this backend's tile cache first, then the client's tile limit, then the Worker. None = the Worker has no such layer
+    (an area never analysed there): the caller serves it from Earth Engine as before. The Worker token stays here."""
+    data = tile_cache.cached(key)
+    if data is not None:
+        return _tile_response(data)
+    _check_tile_limit(request)
+    try:
+        status, body, headers = await forest_worker.tile(aid, kind, year, z, x, y, baseline)
+    except Exception as e:  # noqa: BLE001 — httpx transport errors; details stay in the log
+        log.warning("Worker tile %s/%s/%s unavailable: %s", aid, kind, year, type(e).__name__)
+        raise _err(503, "tiles_unavailable") from None
+    if status == 200 and body:
+        tile_cache.store(key, body)
+        return _tile_response(body)
+    if status == 404:
+        return None
+    retry = headers.get("retry-after")
+    log.warning("Worker tile %s/%s/%s: HTTP %s", aid, kind, year, status)
+    e = public_error("tiles_unavailable")
+    raise HTTPException(status_code=503, detail={**e, "message": e["user_message"]},
+                        headers={"Retry-After": retry} if retry and retry.isdigit() else None)
+
+
 async def _serve_tile(request: Request, key: str, z: int, x: int, y: int, template, forget_template) -> Response:
     """Cache-first tile: a cached tile needs no Earth Engine call at all. Otherwise the client's tile limit is checked
     (429 rate_limited with Retry-After; app/ratelimit.py group `tiles`), the template (map ID) is resolved and the tile
@@ -54,12 +90,7 @@ async def _serve_tile(request: Request, key: str, z: int, x: int, y: int, templa
     data = tile_cache.cached(key)
     if data is not None:
         return _tile_response(data)
-    retry_after = ratelimit.limiter.check(ratelimit.client_of(request), "tiles")
-    if retry_after is not None:
-        log.warning("Tile rate limit reached for %s", ratelimit.client_of(request))
-        e = public_error("rate_limited")
-        raise HTTPException(status_code=429, detail={**e, "message": e["user_message"]},
-                            headers={"Retry-After": str(int(retry_after + 0.999))})
+    _check_tile_limit(request)
     for attempt in (1, 2):
         url = (await template()).format(z=z, x=x, y=y)
         try:
@@ -656,6 +687,10 @@ async def tiles(request: Request, aid: str = _aid(), kind: str = Path(..., max_l
                 raise _err(404, "not_found", "This change layer needs its baseline year (?baseline=YYYY).", False)
             baseline = candidates[0]
         layer = f"{kind}:{baseline}" if kind in ("change", "ndvi_change") else kind
+        if forest_worker.enabled() and kind in forest_worker.TILE_KINDS:
+            served = await _serve_worker_tile(request, tile_cache.cache_key(layer, aid, year, z, x, y), aid, kind, year, z, x, y, baseline)
+            if served is not None:
+                return served
 
         async def template() -> str:
             return await asyncio.to_thread(ee_provider.tile_url, aid, kind, year, geometry, baseline)
