@@ -1,0 +1,11 @@
+{
+ "geometry": {"type": "Polygon", "coordinates": [[[76.10, 12.00], [76.15, 12.00], [76.15, 12.05], [76.10, 12.05], [76.10, 12.00]]]},
+ "name": "Nagarhole test rectangle",
+ "analysis_id": "aoi-546382c69791",
+ "baseline": 2018,
+ "comparison": 2025,
+ "today": "2026-12-30",
+ "mode": "synthetic",
+ "synthetic": {"seed": 16},
+ "note": "Request-wire parity for the 2026-12-30 public Nagarhole runs. Synthetic responses only drive the code path; the check is that JS sends Python's exact bytes."
+}

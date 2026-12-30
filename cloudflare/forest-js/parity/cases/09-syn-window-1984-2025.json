@@ -1,0 +1,13 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 1984,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 9,
+  "events": {
+   "n": 6
+  }
+ },
+ "name": "09-syn-window-1984-2025"
+}

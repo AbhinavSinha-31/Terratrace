@@ -1,0 +1,14 @@
+{
+  "analysis_id": "silent-valley",
+  "geometry": {"type": "Polygon", "coordinates": [[[76.38, 11.02], [76.56, 11.02], [76.56, 11.2], [76.38, 11.2], [76.38, 11.02]]]},
+  "layers": [
+    {"kind": "imagery", "year": 2018}, {"kind": "imagery", "year": 2019}, {"kind": "imagery", "year": 2020},
+    {"kind": "imagery", "year": 2021}, {"kind": "imagery", "year": 2022}, {"kind": "imagery", "year": 2023},
+    {"kind": "imagery", "year": 2024}, {"kind": "imagery", "year": 2025},
+    {"kind": "imagery", "year": 1990}, {"kind": "imagery", "year": 2010},
+    {"kind": "forest", "year": 2018}, {"kind": "forest", "year": 2019}, {"kind": "forest", "year": 2020}, {"kind": "forest", "year": 2021},
+    {"kind": "forest", "year": 2022}, {"kind": "forest", "year": 2023}, {"kind": "forest", "year": 2024}, {"kind": "forest", "year": 2025},
+    {"kind": "change", "year": 2025, "baseline": 2019}, {"kind": "change", "year": 2025, "baseline": 2018},
+    {"kind": "ndvi_change", "year": 2025, "baseline": 2019}, {"kind": "ndvi_change", "year": 2021, "baseline": 2016}
+  ]
+}

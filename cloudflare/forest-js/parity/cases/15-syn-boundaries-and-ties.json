@@ -1,0 +1,58 @@
+{
+ "name": "15-syn-boundaries-and-ties",
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "note": "Exact binary rounding ties (half-even vs half-up) and threshold-adjacent event values.",
+ "synthetic": {
+  "seed": 15,
+  "overrides": {
+   "forest_2019": 23456.25,
+   "valid_2022": 37000.25,
+   "ndvi_2019": 0.5625,
+   "nbr_2020": 0.3125,
+   "loss_2021": 10.25,
+   "gain_2021": 4.25,
+   "cmp_2021": 36000.25
+  },
+  "events": {
+   "n": 6,
+   "candidates": 6,
+   "seed": 21,
+   "patch": {
+    "0": {
+     "area_ha": 12.25,
+     "ndvi_b_mean": 0.8125,
+     "ndvi_a_mean": 0.5625,
+     "persist_mean": 0.625,
+     "ref_mean": 0.125
+    },
+    "1": {
+     "nbr_b_mean": 0.625,
+     "nbr_a_mean": 0.3515625,
+     "ndvi_b_mean": 0.75,
+     "ndvi_a_mean": 0.625,
+     "label_a_mode": 2.0,
+     "area_ha": 30.5
+    },
+    "2": {
+     "nbr_b_mean": 0.625,
+     "nbr_a_mean": -0.035,
+     "ndvi_b_mean": 0.8,
+     "ndvi_a_mean": 0.3,
+     "label_a_mode": 1.0
+    },
+    "3": {
+     "area_ha": 2.0,
+     "clear_a_min": 5.0,
+     "persist_mean": 0.7,
+     "ref_mean": 0.3
+    },
+    "4": {
+     "area_ha": 1.9999999
+    }
+   }
+  }
+ }
+}

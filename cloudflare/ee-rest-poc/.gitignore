@@ -1,0 +1,6 @@
+# Local secrets and build output — never committed.
+.dev.vars
+.wrangler/
+dist/
+node_modules/
+captures/

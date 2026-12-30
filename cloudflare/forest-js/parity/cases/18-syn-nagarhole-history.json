@@ -1,0 +1,40 @@
+{
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     76.1,
+     12
+    ],
+    [
+     76.15,
+     12
+    ],
+    [
+     76.15,
+     12.05
+    ],
+    [
+     76.1,
+     12.05
+    ],
+    [
+     76.1,
+     12
+    ]
+   ]
+  ]
+ },
+ "name": "Nagarhole test rectangle",
+ "analysis_id": "aoi-546382c69791",
+ "baseline": 2018,
+ "comparison": 2025,
+ "today": "2026-12-30",
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 18
+ },
+ "note": "Nagarhole history scope (1984–2017): request-wire parity and per-step CPU.",
+ "scope": "history"
+}

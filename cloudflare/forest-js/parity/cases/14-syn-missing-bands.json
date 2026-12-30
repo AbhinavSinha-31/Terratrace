@@ -1,0 +1,22 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 14,
+  "drop": [
+   "cndvi_2020",
+   "nbr_2021",
+   "fb_2018_2025"
+  ],
+  "overrides": {
+   "forest_2023": null,
+   "valid_2024": 0.0
+  },
+  "events": {
+   "n": 2
+  }
+ },
+ "name": "14-syn-missing-bands"
+}

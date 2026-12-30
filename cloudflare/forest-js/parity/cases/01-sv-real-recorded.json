@@ -1,0 +1,15 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "recorded",
+ "responses_dir": "recorded/01-sv-real",
+ "responses": [
+  "python_res_0.json",
+  "python_res_1.json",
+  "python_res_2.json",
+  "python_res_3.json"
+ ],
+ "note": "REAL Earth Engine responses recorded 2026-12-29 from a live Silent Valley 2018-2025 run (Phase 2).",
+ "name": "01-sv-real-recorded"
+}

@@ -1,0 +1,41 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 2,
+  "events": {
+   "n": 9,
+   "candidates": 9,
+   "seed": 5,
+   "patch": {
+    "1": {
+     "ndvi_a_mean": null
+    },
+    "2": {
+     "area_ha": 1.4
+    },
+    "3": {
+     "nbr_a_mean": 0.05,
+     "nbr_b_mean": 0.62,
+     "ndvi_a_mean": 0.6,
+     "ndvi_b_mean": 0.8,
+     "label_a_mode": 2.0
+    },
+    "4": {
+     "persist_mean": "__drop__",
+     "ref_mean": null
+    },
+    "5": {
+     "label_a_mode": 6.0,
+     "clear_a_min": null
+    },
+    "6": {
+     "area_ha": 812.25
+    }
+   }
+  }
+ },
+ "name": "02-syn-all-pass-events"
+}
