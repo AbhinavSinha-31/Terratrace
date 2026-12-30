@@ -1,0 +1,19 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 7,
+  "memory_error": [
+   "merged"
+  ],
+  "coverage": {
+   "2020": 0.75
+  },
+  "events": {
+   "n": 2
+  }
+ },
+ "name": "07-syn-memory-fallback"
+}

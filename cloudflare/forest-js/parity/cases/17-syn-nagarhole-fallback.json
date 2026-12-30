@@ -1,0 +1,42 @@
+{
+ "geometry": {
+  "type": "Polygon",
+  "coordinates": [
+   [
+    [
+     76.1,
+     12
+    ],
+    [
+     76.15,
+     12
+    ],
+    [
+     76.15,
+     12.05
+    ],
+    [
+     76.1,
+     12.05
+    ],
+    [
+     76.1,
+     12
+    ]
+   ]
+  ]
+ },
+ "name": "Nagarhole test rectangle",
+ "analysis_id": "aoi-546382c69791",
+ "baseline": 2018,
+ "comparison": 2025,
+ "today": "2026-12-30",
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 16,
+  "memory_error": [
+   "merged"
+  ]
+ },
+ "note": "Nagarhole: request bytes of the per-year memory-fallback path (diagnostic for the 2026-12-30 median difference)."
+}

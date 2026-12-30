@@ -1,0 +1,19 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "scope": "history",
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 8,
+  "counts": {
+   "1990": {
+    "landsat": 0
+   }
+  },
+  "coverage": {
+   "2005": 0.6
+  }
+ },
+ "name": "08-syn-history-scope"
+}

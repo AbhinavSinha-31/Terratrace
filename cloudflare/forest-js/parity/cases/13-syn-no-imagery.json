@@ -1,0 +1,52 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 13,
+  "counts": {
+   "2016": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2017": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2018": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2019": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2020": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2021": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2022": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2023": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2024": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   },
+   "2025": {
+    "sentinel2": 0,
+    "dynamicWorld": 0
+   }
+  }
+ },
+ "name": "13-syn-no-imagery"
+}

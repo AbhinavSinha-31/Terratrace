@@ -1,0 +1,4 @@
+node_modules/
+parity/out/
+parity/.cache/
+tests/fixtures/

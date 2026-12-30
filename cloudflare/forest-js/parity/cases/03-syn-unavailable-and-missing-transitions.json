@@ -1,0 +1,25 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 3,
+  "counts": {
+   "2018": {
+    "sentinel2": 0
+   },
+   "2021": {
+    "dynamicWorld": 0
+   }
+  },
+  "coverage": {
+   "2020": 0.7
+  },
+  "events": {
+   "n": 4,
+   "candidates": 4
+  }
+ },
+ "name": "03-syn-unavailable-and-missing-transitions"
+}

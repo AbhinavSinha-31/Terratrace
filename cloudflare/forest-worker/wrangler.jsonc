@@ -1,0 +1,78 @@
+// TerraTrace Forest Change Worker — Cloudflare configuration.
+//   top level  : PRODUCTION (wrangler deploy, scripts/production_deploy.mjs) — its own Worker, Queues, R2 bucket and
+//                Durable Object namespaces; reachable only on its workers.dev URL, every route except /api/health needs
+//                its API token. Built WITHOUT the staging test hooks (compiled out; the deploy script checks the bundle).
+//                Per-step logs (LOG_STEPS) and the token-guarded job metrics endpoint are kept for operations.
+//   env.staging: the staging deployment (wrangler deploy --env staging) — separate Worker, Queues, R2 bucket and
+//                Durable Object namespaces; reachable only on its workers.dev URL and guarded by an API token.
+// Secrets are never in this file. Per environment: wrangler secret put EE_SA_EMAIL / EE_SA_PRIVATE_KEY / TT_API_TOKEN
+// (scripts/staging_deploy.mjs pipes them from the key file without printing them).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "terratrace-forest-worker",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "no_bundle": true,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  // STEP_BUDGET 2: smaller CPU-only steps (staging Queue CPU 2026-12-30: p95 10 → 6 ms, identical results)
+  "vars": { "EE_PROJECT": "terratrace-509821", "STEP_BUDGET": "2", "TT_REQUIRE_API_TOKEN": "1", "TT_EXPOSE_METRICS": "1", "LOG_STEPS": "1" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "FOREST_JOB", "class_name": "ForestJob" },
+      { "name": "AOI_LAYERS", "class_name": "AoiLayers" }
+    ]
+  },
+  // Free plan: SQLite-backed Durable Objects only.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ForestJob", "AoiLayers"] }],
+  "queues": {
+    "producers": [{ "binding": "FOREST_STEPS", "queue": "tt-forest-steps" }],
+    "consumers": [{ "queue": "tt-forest-steps", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 10, "dead_letter_queue": "tt-forest-steps-dlq" }]
+  },
+  "r2_buckets": [{ "binding": "TILES", "bucket_name": "tt-forest-tiles" }],
+
+  "env": {
+    "staging": {
+      "name": "terratrace-forest-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": true, "head_sampling_rate": 1 },
+      "vars": { "EE_PROJECT": "terratrace-509821", "STEP_BUDGET": "2", "TT_REQUIRE_API_TOKEN": "1", "TT_EXPOSE_METRICS": "1", "LOG_STEPS": "1", "TT_ENABLE_TEST_HOOKS": "1" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "FOREST_JOB", "class_name": "ForestJob" },
+          { "name": "AOI_LAYERS", "class_name": "AoiLayers" }
+        ]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ForestJob", "AoiLayers"] }],
+      "queues": {
+        "producers": [{ "binding": "FOREST_STEPS", "queue": "tt-forest-steps-staging" }],
+        "consumers": [{ "queue": "tt-forest-steps-staging", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 10, "dead_letter_queue": "tt-forest-steps-staging-dlq" }]
+      },
+      // Private bucket (no r2.dev URL, no custom domain): read and written only through this binding.
+      "r2_buckets": [{ "binding": "TILES", "bucket_name": "terratrace-forest-staging" }]
+    },
+    // The SAME staging Worker without the R2 binding, for while R2 cannot be enabled on the account: tiles are served
+    // uncached from Earth Engine ("x-tt-tile-cache: bypass"). Deploying "staging" later adds R2 and keeps all
+    // Durable Object state (same Worker name, same classes, same migration tag).
+    "staging-no-r2": {
+      "name": "terratrace-forest-staging",
+      "workers_dev": true,
+      "preview_urls": false,
+      "observability": { "enabled": true, "head_sampling_rate": 1 },
+      "vars": { "EE_PROJECT": "terratrace-509821", "STEP_BUDGET": "2", "TT_REQUIRE_API_TOKEN": "1", "TT_EXPOSE_METRICS": "1", "LOG_STEPS": "1", "TT_ENABLE_TEST_HOOKS": "1" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "FOREST_JOB", "class_name": "ForestJob" },
+          { "name": "AOI_LAYERS", "class_name": "AoiLayers" }
+        ]
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ForestJob", "AoiLayers"] }],
+      "queues": {
+        "producers": [{ "binding": "FOREST_STEPS", "queue": "tt-forest-steps-staging" }],
+        "consumers": [{ "queue": "tt-forest-steps-staging", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 10, "dead_letter_queue": "tt-forest-steps-staging-dlq" }]
+      }
+    }
+  }
+}

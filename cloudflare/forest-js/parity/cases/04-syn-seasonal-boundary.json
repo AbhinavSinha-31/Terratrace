@@ -1,0 +1,27 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2019,
+ "comparison": 2024,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 4,
+  "seasonal": {
+   "2023": [
+    0.95,
+    0.7985,
+    0.9,
+    0.93
+   ],
+   "2019": [
+    0.95,
+    0.95,
+    0.8,
+    0.93
+   ]
+  },
+  "events": {
+   "n": 3
+  }
+ },
+ "name": "04-syn-seasonal-boundary"
+}

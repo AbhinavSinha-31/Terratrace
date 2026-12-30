@@ -1,0 +1,15 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 5,
+  "overrides": {
+   "gain_2021_2022": 4321.987654,
+   "ctree_2022": 30000.5,
+   "cndvi_2022": 22001.25
+  }
+ },
+ "name": "05-syn-invalid-unstable-mask"
+}

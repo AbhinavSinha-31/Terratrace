@@ -1,0 +1,15 @@
+// TerraTrace — Earth Engine REST proof of concept. LOCAL `wrangler dev` only: workers_dev off, no routes.
+// The queue and D1 bindings below are simulated locally by Miniflare; no Cloudflare resource exists for them.
+// Secrets come from the git-ignored .dev.vars (local) — never from this file.
+{
+  "name": "terratrace-ee-rest-poc",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-29",
+  "workers_dev": false,
+  "vars": { "EE_PROJECT": "terratrace-509821" },
+  "queues": {
+    "producers": [{ "binding": "JOBS", "queue": "tt-poc-jobs" }],
+    "consumers": [{ "queue": "tt-poc-jobs", "max_batch_size": 1, "max_batch_timeout": 1, "max_retries": 2 }]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "tt-poc-jobs", "database_id": "00000000-0000-0000-0000-000000000000" }]
+}

@@ -1,0 +1,14 @@
+{
+ "aoi_id": "silent-valley",
+ "baseline": 2018,
+ "comparison": 2025,
+ "mode": "synthetic",
+ "synthetic": {
+  "seed": 12,
+  "events": {
+   "n": 0,
+   "candidates": 0
+  }
+ },
+ "name": "12-syn-zero-events"
+}
