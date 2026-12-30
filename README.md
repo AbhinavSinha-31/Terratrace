@@ -43,6 +43,11 @@ be measured, TERRATRACE says why instead of showing a placeholder.
    · quick scans, carbon series, map-tile proxy + cache
    · rate limits, Supabase JWT verification (JWKS, ES256)
    · /api/ask → Gemini, answers checked against cited facts ─▶  Gemini API (server-side key)
+   │
+   │  Forest Change jobs + their map tiles (optional; server-side token)
+   ▼
+ Forest Change Worker (Cloudflare Workers Free) ──────────▶  Google Earth Engine (same requests, byte for byte)
+   · Queue steps · Durable Objects (job state, map layers) · R2 tile cache
 ```
 
 - **Frontend** (`frontend/`): React + TypeScript, zustand state, TanStack Query; the URL mirrors the investigation
@@ -51,6 +56,10 @@ be measured, TERRATRACE says why instead of showing a placeholder.
   `land_metrics.py`, `carbon_series.py`, chat), `providers/earth_engine/` (the Earth Engine pipeline), `auth.py`
   (token verification), `ratelimit.py`.
 - **Database** (`supabase/migrations/`): schema and RLS policies, tested on an in-memory Postgres (`supabase/tests`).
+- **Forest Change Worker** (`cloudflare/forest-js`, `cloudflare/forest-worker`): a JavaScript port of the Forest Change
+  pipeline run on Cloudflare Queues and Durable Objects, used by the backend when `TT_FOREST_WORKER_URL` and
+  `TT_FOREST_WORKER_TOKEN` are set. It is parity-tested against the Python implementation (identical Earth Engine
+  requests and results); the Python implementation stays the reference and the fallback.
 - **Research pipeline** (`analysis/`): a standalone, reproducible LULC (Random Forest) + LST/UHI pipeline used for the
   Noida–Ghaziabad case study; the quick scan reuses its Landsat scene selection and masking code.
 
@@ -204,16 +213,19 @@ earthengine authenticate                            # once, for local Earth Engi
 cd backend;  .venv\Scripts\python -m pytest -q; cd ..        # offline: Earth Engine, Gemini and Supabase are faked
 cd frontend; npm run typecheck; npm test; npm run build; cd .. # Vitest unit tests (jsdom)
 cd supabase; npm install; npm test; cd ..                      # migrations + Row Level Security on in-memory Postgres
+cd cloudflare/forest-js; npm test; npm run parity; cd ../..    # JS port vs Python (needs the backend venv for fixtures)
+cd cloudflare/forest-worker; npm test; cd ../..                # Worker in Miniflare with a fake Earth Engine
 # end-to-end (a preview build with test Supabase settings; see each script's header):
 cd frontend; npm run test:auth; npm run test:community; npm run test:integrity; cd ..
 ```
 
 ## Deployment
 
-Frontend on **Vercel** (project Root Directory `frontend`), backend on **Render** (`render.yaml`, root directory
-`backend`, one worker, persistent disk), accounts and community on **Supabase**. Build/start commands, every
-environment variable per platform, redirect URLs and Google OAuth: [DEPLOY.md](DEPLOY.md). Open items before going
-public: [docs/PRE_DEPLOYMENT.md](docs/PRE_DEPLOYMENT.md).
+Live at **https://terratrace-7nm.pages.dev**. Frontend on **Cloudflare Pages** (project `terratrace`), backend on
+**Render** (`render.yaml`, root directory `backend`, one worker; https://terratrace-api-7phc.onrender.com), Forest
+Change engine on a **Cloudflare Worker** (`cloudflare/forest-worker`, called only by the backend), accounts and
+community on **Supabase**. Build and deploy commands, every environment variable per platform, redirect URLs, Google
+OAuth and rollback: [DEPLOY.md](DEPLOY.md). Open items before going public: [docs/PRE_DEPLOYMENT.md](docs/PRE_DEPLOYMENT.md).
 
 ## Roadmap
 
