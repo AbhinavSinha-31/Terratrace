@@ -56,6 +56,7 @@
    "area_km2": 1772.6,
    "area_ha": 177261.0,
    "thumbnail_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/10/540/331.jpg",
+   "measured_default_window": {"window": [2019, 2025], "method_version": "tt-ee-2.4", "measured_at": "2026-10-09", "basis": "2018 is not analysable: incomplete seasonal coverage (Jan–Mar 0% of the area observed; ≥ 80% required in every quarter)"},
    "featured": true,
    "analysis_area": {
     "geometry": {
@@ -150,6 +151,7 @@
    "area_km2": 1215.1,
    "area_ha": 121513.0,
    "thumbnail_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/10/445/747.jpg",
+   "measured_default_window": {"window": [2019, 2025], "method_version": "tt-ee-2.4", "measured_at": "2026-10-09", "basis": "2018 is not analysable: incomplete seasonal coverage (Jul–Sep 0% of the area observed; ≥ 80% required in every quarter)"},
    "featured": true
   },
   {
@@ -206,6 +208,7 @@
    "area_km2": 1822.5,
    "area_ha": 182252.0,
    "thumbnail_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/10/448/757.jpg",
+   "measured_default_window": {"window": [2018, 2025], "method_version": "tt-ee-2.4", "measured_at": "2026-10-09", "basis": "every year 2018–2025 meets the analysis rule"},
    "featured": true,
    "analysis_area": {
     "geometry": {
@@ -300,6 +303,7 @@
    "area_km2": 394.0,
    "area_ha": 39398.0,
    "thumbnail_url": "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/10/480/729.jpg",
+   "measured_default_window": {"window": [2019, 2025], "method_version": "tt-ee-2.4", "measured_at": "2026-10-09", "basis": "2018 is not analysable: incomplete seasonal coverage (Jul–Sep 0% of the area observed; ≥ 80% required in every quarter)"},
    "featured": true
   },
   {

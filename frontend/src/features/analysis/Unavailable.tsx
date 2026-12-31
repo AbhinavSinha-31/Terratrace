@@ -13,6 +13,7 @@ export function statusCopy(r: AnalysisResult) {
   if (r.status === 'PROCESSING') return { title: 'Analysis in progress', Icon: Loader2, tone: 'text-accent' };
   if (r.status === 'INVALID_ANALYSIS') return { title: 'Scientific validation failed', Icon: ShieldAlert, tone: 'text-bad' };
   if (code === 'analysis_timeout') return { title: 'Analysis could not be completed', Icon: Clock, tone: 'text-warn' };
+  if (code === 'analysis_busy') return { title: 'Analysis could not start', Icon: Clock, tone: 'text-warn' };
   if (code === 'earth_engine_unreachable') return { title: 'Earth Engine could not be reached', Icon: AlertTriangle, tone: 'text-warn' };
   if (code === 'earth_engine_throttled') return { title: 'Earth Engine is throttling requests', Icon: Clock, tone: 'text-warn' };
   if (code === 'analysis_too_large') return { title: 'Analysis area exceeds the interactive limit', Icon: Maximize2, tone: 'text-warn' };

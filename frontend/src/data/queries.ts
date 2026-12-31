@@ -2,9 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, client } from './client';
 import type { AnalysisBundle, AnalysisResult, CarbonSeries, ChangeEvent, ExplanationFacts, LulcChange, LulcMap, QuickScan, QuickScanSeason, StudyArea } from './contracts';
-import { rememberStudyAreas } from './studyAreaIndex';
+import { featuredArea, featuredWindow, rememberStudyAreas } from './studyAreaIndex';
 import { selectCandidate, useUi } from '../state/store';
-import { DEFAULT_ANALYSIS_WINDOW } from '../lib/time';
 import { pollDelay } from '../lib/poll';
 import { fmtKm2 } from '../lib/format';
 import { MAX_FOREST_CHANGE_AREA_KM2 } from '../lib/limits';
@@ -178,9 +177,14 @@ export function useStudyCardStatus(id: string): CardStatus {
 }
 
 /** Card status plus a short, factual detail (why validation failed / why unavailable) and the full reason. */
+/** While any featured investigation is computing, the summary is re-read this often (read-only, no Earth Engine). */
+export const FEATURED_SUMMARY_POLL_MS = 5_000;
+
 /**
  * Stored outcome + headline KPIs of every featured investigation for its DEFAULT window (read-only). Re-read whenever
- * the open investigation's analysis settles, so returning to the cards / overview shows the new state.
+ * the open investigation's analysis settles, so returning to the cards / overview shows the new state — and polled
+ * while any item is RUNNING, so a card never keeps "Processing" after its job has ended (bug 2026-12-30: a card read
+ * a RUNNING summary once and showed Processing until the page was reloaded).
  */
 export function useFeaturedSummary() {
   const health = useHealth().data;
@@ -189,15 +193,20 @@ export function useFeaturedSummary() {
     queryKey: ['featured-summary', settled],
     queryFn: health?.backend === false ? skipToken : () => client.featuredSummary(),
     staleTime: 30_000, retry: false, placeholderData: (prev) => prev,
+    refetchInterval: (q) => (q.state.data?.items.some((i) => i.status === 'RUNNING') ? FEATURED_SUMMARY_POLL_MS : false),
   });
 }
+
+/** The real stage of a running analysis, in words (QUEUED = waiting for a worker, not computing yet). */
+export const runningDetail = (stage: string | null | undefined): string =>
+  stage === 'QUEUED' ? 'Waiting for another analysis to finish' : 'Earth Engine computation';
 
 export function useStudyCard(id: string): { status: CardStatus; detail: string | null; reason: string | null } {
   const inv = useUi((s) => s.investigation);
   const health = useHealth().data;
   const summary = useFeaturedSummary();
   const item = summary.data?.items.find((i) => i.id === id);
-  const win = item?.default_window ?? [DEFAULT_ANALYSIS_WINDOW.start, DEFAULT_ANALYSIS_WINDOW.end];
+  const win = item?.default_window ?? featuredWindow(featuredArea(id));
   const isThis = inv.study?.id === id && inv.baselineYear === win[0] && inv.comparisonYear === win[1];
   const stored = { data: item, isError: summary.isError };
   // The card shows the REAL failure category from the backend: an oversized area is a deterministic AOI validation
@@ -217,7 +226,7 @@ export function useStudyCard(id: string): { status: CardStatus; detail: string |
   const card = (status: CardStatus, detail: string | null = null, reason: string | null = null) => ({ status, detail, reason });
   if (isThis) {
     const r = inv.analysisResult;
-    if (inv.analysisStatus === 'running') return card('Processing', 'Earth Engine computation');
+    if (inv.analysisStatus === 'running') return card('Processing', runningDetail(inv.analysisJob?.stage));
     if (inv.analysisStatus === 'complete') {
       const s = fromResult(r?.status, r?.reasonCode) ?? 'Unavailable';
       return card(s, s === 'Scientific validation required' ? pairs(r?.quality?.issues.map((i) => i.years)) : s === 'Area exceeds limit' ? limitDetail() : s === 'Unavailable' || s === 'Analysis failed' ? r?.reason ?? null : null, r?.reason ?? null);
@@ -233,6 +242,7 @@ export function useStudyCard(id: string): { status: CardStatus; detail: string |
   if (health.backend === false) return card('Unavailable', 'backend offline');
   const d = stored.data;
   const s = fromResult(d?.status, d?.reasonCode);
+  if (s === 'Processing') return card(s, runningDetail(d?.stage));
   if (s) return card(s, s === 'Scientific validation required' ? pairs(d?.issueYears) : s === 'Area exceeds limit' ? limitDetail(d?.maximum_area_km2) : s === 'Unavailable' ? d?.reason ?? null : null, d?.reason ?? null);
   if (d?.status === 'NOT_RUN') return health.analysis.status === 'ready' ? card('Not run', 'click to run the analysis') : card('Unavailable', 'Earth Engine unavailable');
   return card(stored.isError ? 'Unavailable' : '…');
@@ -299,7 +309,7 @@ export function useReadyResults(): AnalysisResult[] {
   const areas = useStudyAreas().data?.items ?? [];
   const results = useQueries({
     // Cache-ONLY (skipToken): reads results the user explicitly ran; this can never fetch an analysis.
-    queries: areas.map((a) => ({ queryKey: analysisKey(a.id, DEFAULT_ANALYSIS_WINDOW), queryFn: skipToken, staleTime: Infinity })),
+    queries: areas.map((a) => { const [start, end] = featuredWindow(a); return { queryKey: analysisKey(a.id, { start, end }), queryFn: skipToken, staleTime: Infinity }; }),
   });
   const ready = results.map((r) => r.data as AnalysisResult | undefined).filter((r): r is AnalysisResult => r?.status === 'READY');
   const key = ready.map((r) => r.id).join(',');

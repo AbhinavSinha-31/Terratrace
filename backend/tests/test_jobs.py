@@ -455,3 +455,174 @@ def test_every_finished_job_logs_one_structured_summary_without_secrets(monkeypa
     assert rec["job_id"] == job["job_id"] and rec["analysis_id"] == "silent-valley" and rec["state"] == "READY"
     assert rec["requested_window"] == [2019, 2022] and rec["geometry_bbox"] and rec["investigation"]
     assert not any(s in lines[0].lower() for s in ("token", "credential", "private_key", "password"))
+
+
+# ----------------------------------------------------------------------------- regression 2026-12-30 (Rondônia card)
+# Production: the stored Rondônia 2019–2025 result was requested while other analyses held every pool worker. The
+# request waited QUEUED for 300 s (card: Processing) and then ended as an "Earth Engine timeout" it never ran.
+
+def _fill_pool(monkeypatch, gate):
+    """Hold every pool worker with a computing job; returns their job ids."""
+    started = []
+
+    def slow(*a, on_stage=None, **k):
+        started.append(1)
+        on_stage("preparing_imagery")
+        gate.wait(5)
+        return READY
+
+    monkeypatch.setattr(analysis.ee_provider, "analyze", slow)
+    jobs = [client.post("/api/analysis-jobs", json={"aoi_id": "silent-valley", "baseline": 2016 + i, "comparison": 2024}).json()["job_id"]
+            for i in range(analysis._POOL._max_workers)]
+    t0 = time.time()
+    while len(started) < len(jobs) and time.time() - t0 < 3:
+        time.sleep(0.01)
+    assert len(started) == len(jobs)
+    return jobs
+
+
+def test_a_stored_result_is_answered_at_once_while_every_worker_is_busy(monkeypatch):
+    gate = threading.Event()
+    try:
+        busy = _fill_pool(monkeypatch, gate)
+        monkeypatch.setattr(analysis.area_context, "cached", lambda aid: {"surface": {"kind": "land"}})
+        analysis._results[analysis._key("silent-valley", 2019, 2025)] = READY
+        t0 = time.time()
+        job = client.post("/api/analysis-jobs", json={"aoi_id": "silent-valley", "baseline": 2019, "comparison": 2025}).json()
+        assert time.time() - t0 < 1.0
+        assert job["status"] == "READY" and job["result"]["analysisStatus"] == "READY", "never queued behind other work"
+        assert all(client.get(f"/api/analysis-jobs/{j}").json()["status"] == "PROCESSING" for j in busy)
+    finally:
+        gate.set()
+
+
+def test_a_stored_result_without_its_cached_context_takes_the_normal_path(monkeypatch):
+    monkeypatch.setattr(analysis.ee_provider, "analyze", lambda *a, **k: pytest.fail("cached results never recompute"))
+    monkeypatch.setattr(analysis.area_context, "cached", lambda aid: None)
+    analysis._results[analysis._key("silent-valley", 2019, 2025)] = READY
+    job = client.post("/api/analysis-jobs", json={"aoi_id": "silent-valley", "baseline": 2019, "comparison": 2025}).json()
+    final, _ = poll(job["job_id"])
+    assert final["status"] == "READY"
+
+
+def test_the_legacy_run_returns_a_stored_result_answered_at_once(monkeypatch):
+    import asyncio
+    monkeypatch.setattr(analysis.ee_provider, "analyze", lambda *a, **k: pytest.fail("cached results never recompute"))
+    monkeypatch.setattr(analysis.area_context, "cached", lambda aid: {"surface": {"kind": "land"}})
+    analysis._results[analysis._key("silent-valley", 2019, 2025)] = READY
+    env = asyncio.run(analysis.run("silent-valley", 2019, 2025))
+    assert env["analysisStatus"] == "READY"
+
+
+def _budget(monkeypatch, s=1.0):
+    monkeypatch.setattr(analysis, "settings", SimpleNamespace(**{**vars(analysis.settings), "ee_timeout_s": s / 2, "ee_request_deadline_s": s / 2}))
+
+
+def test_queue_wait_never_uses_the_computation_budget(monkeypatch):
+    _budget(monkeypatch, 10.0)
+    job = analysis.Job("silent-valley", analysis.aoi_doc("silent-valley"), 2019, 2025, "k")
+    now = time.monotonic()
+    job.created, job.started = now - 15.0, now - 5.0   # queued 10 s, computing 5 s: within the 10 s computation budget
+    assert analysis._expire_if_overdue(job).status == "QUEUED" and not job.cancel.is_set()
+    job.started = now - 10.5                           # computing past its budget: an honest Earth Engine timeout
+    assert analysis._expire_if_overdue(job).status == "ERROR" and job.envelope["reasonCode"] == "analysis_timeout"
+
+
+def test_a_job_that_never_left_the_queue_is_not_reported_as_an_earth_engine_timeout(monkeypatch):
+    _budget(monkeypatch, 10.0)
+    job = analysis.Job("silent-valley", analysis.aoi_doc("silent-valley"), 2019, 2025, "k")
+    job.created = time.monotonic() - 10.5
+    analysis._expire_if_overdue(job)
+    assert job.status == "UNAVAILABLE" and job.envelope["reasonCode"] == "analysis_busy" and job.envelope["error"]["retryable"] is True
+    assert job.cancel.is_set() and not job.envelope.get("summary")
+
+
+def test_an_expired_queued_job_never_starts_earth_engine_work(monkeypatch):
+    _budget(monkeypatch, 10.0)
+    monkeypatch.setattr(analysis.ee_provider, "analyze", lambda *a, **k: pytest.fail("an expired job must not compute"))
+    key = analysis._key("silent-valley", 2019, 2025)
+    job = analysis.Job("silent-valley", analysis.aoi_doc("silent-valley"), 2019, 2025, key)
+    job.created = time.monotonic() - 10.5
+    analysis._active[key] = job
+    analysis._expire_if_overdue(job)
+    analysis._execute(job)   # what the pool does once a worker is free
+    assert job.status == "UNAVAILABLE" and analysis._active.get(key) is None
+
+
+def test_a_new_request_after_a_queue_expiry_starts_a_fresh_job(monkeypatch):
+    _budget(monkeypatch, 10.0)
+    monkeypatch.setattr(analysis.ee_provider, "analyze", lambda *a, on_stage=None, **k: READY)
+    key = analysis._key("silent-valley", 2019, 2025)
+    stale = analysis.Job("silent-valley", analysis.aoi_doc("silent-valley"), 2019, 2025, key)
+    stale.created = time.monotonic() - 10.5
+    analysis._active[key] = stale
+    job = client.post("/api/analysis-jobs", json={"aoi_id": "silent-valley", "baseline": 2019, "comparison": 2025}).json()
+    assert job["job_id"] != stale.id and stale.status == "UNAVAILABLE"
+    assert poll(job["job_id"])[0]["status"] == "READY"
+
+
+def test_a_request_leaving_a_shared_job_does_not_cancel_it_for_the_others(monkeypatch):
+    gate = threading.Event()
+
+    def slow(*a, on_stage=None, **k):
+        on_stage("preparing_imagery")
+        gate.wait(3)
+        on_stage("measuring_coverage")
+        return READY
+
+    monkeypatch.setattr(analysis.ee_provider, "analyze", slow)
+    body = {"aoi_id": "silent-valley", "baseline": 2018, "comparison": 2023}
+    a = client.post("/api/analysis-jobs?rid=req-aaaaaaaa", json=body).json()
+    b = client.post("/api/analysis-jobs?rid=req-bbbbbbbb", json=body).json()
+    assert a["job_id"] == b["job_id"], "identical requests share one job"
+    try:
+        left = client.post(f"/api/analysis-jobs/{a['job_id']}/cancel?rid=req-aaaaaaaa").json()
+        assert left["status"] in ("QUEUED", "PROCESSING"), "another request still waits: the job keeps running"
+        last = client.post(f"/api/analysis-jobs/{a['job_id']}/cancel?rid=req-bbbbbbbb").json()
+        assert last["status"] == "CANCELLED", "the last request left: the job is cancelled"
+    finally:
+        gate.set()
+    time.sleep(0.2)
+    assert client.get(f"/api/analysis-jobs/{a['job_id']}").json()["status"] == "CANCELLED"
+
+
+def test_a_request_without_an_id_is_never_cancelled_by_another_request(monkeypatch):
+    gate = threading.Event()
+    monkeypatch.setattr(analysis.ee_provider, "analyze", lambda *a, on_stage=None, **k: (on_stage("preparing_imagery"), gate.wait(3), READY)[-1])
+    body = {"aoi_id": "silent-valley", "baseline": 2017, "comparison": 2023}
+    a = client.post("/api/analysis-jobs", json=body).json()                      # e.g. the featured pre-compute
+    b = client.post("/api/analysis-jobs?rid=req-cccccccc", json=body).json()
+    try:
+        assert client.post(f"/api/analysis-jobs/{b['job_id']}/cancel?rid=req-cccccccc").json()["status"] in ("QUEUED", "PROCESSING")
+    finally:
+        gate.set()
+    assert poll(a["job_id"])[0]["status"] == "READY"
+
+
+def test_featured_card_status_follows_the_job_to_its_terminal_state(monkeypatch):
+    """The featured summary (what a card reads) is RUNNING with the job's real stage while it computes, and the stored
+    terminal outcome as soon as it finishes — never a lingering RUNNING."""
+    from app.services import featured
+    gate = threading.Event()
+
+    def slow(*a, on_stage=None, **k):
+        on_stage("measuring_forest")
+        gate.wait(3)
+        return {**READY, "summary": {**READY["summary"], "kpis": {"baseline_year": 2019, "latest_year": 2025}}}
+
+    monkeypatch.setattr(analysis.ee_provider, "analyze", slow)
+    b, c = featured.default_window("silent-valley")
+    job = client.post("/api/analysis-jobs", json={"aoi_id": "silent-valley", "baseline": b, "comparison": c}).json()
+    try:
+        t0 = time.time()
+        while time.time() - t0 < 3:
+            item = {i["id"]: i for i in client.get("/api/featured/summary").json()["items"]}["silent-valley"]
+            if item.get("stage") == "MEASURING_FOREST_COVER":
+                break
+            time.sleep(0.02)
+        assert item["status"] == "RUNNING" and item["job_id"] == job["job_id"] and item["stage"] == "MEASURING_FOREST_COVER"
+    finally:
+        gate.set()
+    assert poll(job["job_id"])[0]["status"] == "READY"
+    item = {i["id"]: i for i in client.get("/api/featured/summary").json()["items"]}["silent-valley"]
+    assert item["status"] == "READY" and "job_id" not in item

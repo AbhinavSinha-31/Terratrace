@@ -163,7 +163,7 @@ Authentication → Providers → Google: paste the client ID and secret. Then re
 
 - `https://<backend>/api/health` → 200 with `analysis.status = ready`; `/api/me` without a token → 401.
 - Worker: `GET <worker>/api/health` → `{"ok":true,…}`; any other route without the token → 401.
-- The site's nav badge turns green ("Live analysis online"; "Waking up…" for up to a minute while a sleeping backend
+- The site's nav badge turns green ("Analysis service online"; "Waking up…" for up to a minute while a sleeping backend
   starts), Community lists the posts, Ask TerraTrace answers.
 - One analysis of a small area: READY, forest / change / NDVI-change tiles load; with the Worker, `wrangler tail
   terratrace-forest-worker` shows the job's Queue steps.

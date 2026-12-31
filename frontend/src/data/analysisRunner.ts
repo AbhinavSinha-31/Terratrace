@@ -59,6 +59,14 @@ export function useAnalysisRunner(): void {
     const meta: AnalysisRequestMeta = { requestId: rid, studyId: inv.study?.id ?? null, baselineYear: inv.baselineYear, comparisonYear: inv.comparisonYear };
     const window = { start: meta.baselineYear, end: meta.comparisonYear };
     const current = () => mounted && useUi.getState().investigation.analysisRequestId === rid;
+    // This request was replaced (another analysis, other years, the study closed or cancelled) while the page is still
+    // open: leave its backend job, so an abandoned computation never holds a worker that other analyses wait for
+    // (bug 2026-12-30). A job shared with other requests keeps running for them (the backend counts its requests).
+    const leave = (jobId: string) => {
+      if (!mounted) return;
+      dev('leaving superseded job', { id: jobId, rid });
+      client.cancelAnalysisJob(jobId, rid).catch((e: ApiError) => dev('leave failed', { id: jobId, message: e.message }));
+    };
     const body = inv.study
       ? { aoi_id: inv.study.id, baseline: window.start, comparison: window.end }
       : inv.aoi ? { geometry: inv.aoi.geometry, name: inv.aoi.name, baseline: window.start, comparison: window.end } : null;
@@ -74,11 +82,11 @@ export function useAnalysisRunner(): void {
       let failures = 0;
       let polls = 0;
       while (!TERMINAL.has(job.status)) {
-        if (!current()) return null;                     // superseded, cancelled or unmounted: stop polling
+        if (!current()) { leave(job.job_id); return null; }   // superseded, cancelled or unmounted: stop polling
         publish(job);
         await sleep(polls === 0 && job.elapsed_s < 1 ? 400 : pollDelay(polls - 1));   // stored results finish almost at once
         polls++;
-        if (!current()) return null;
+        if (!current()) { leave(job.job_id); return null; }
         try {
           const next = await client.getAnalysisJob(job.job_id);
           if (next.stage !== job.stage) dev('stage', { id: next.job_id, stage: next.stage, elapsed_s: next.elapsed_s });
@@ -123,9 +131,10 @@ export function useAnalysisRunner(): void {
 export async function cancelRunningAnalysis(): Promise<void> {
   const s = useUi.getState();
   const job = s.investigation.analysisJob;
+  const rid = s.investigation.analysisRequestId;
   s.resetAnalysis();   // the runner stops polling (request id no longer current); nothing from this job is shown
   if (job) {
     dev('cancel', { id: job.id });
-    await client.cancelAnalysisJob(job.id).catch((e: ApiError) => dev('cancel failed', { id: job.id, message: e.message }));
+    await client.cancelAnalysisJob(job.id, rid).catch((e: ApiError) => dev('cancel failed', { id: job.id, message: e.message }));
   }
 }

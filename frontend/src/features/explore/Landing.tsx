@@ -9,7 +9,8 @@ import { selectCandidate, useUi } from '../../state/store';
 import type { StudyArea } from '../../data/contracts';
 import { fmtHa, fmtKm2, sensorNames, shortBiome } from '../../lib/format';
 import { useBreakpoint } from '../../lib/useLayout';
-import { DEFAULT_ANALYSIS_WINDOW, ERAS } from '../../lib/time';
+import { ERAS } from '../../lib/time';
+import { featuredWindow } from '../../data/studyAreaIndex';
 import { Badge, IconButton, Segmented, Skeleton, StateView, Tooltip } from '../../design';
 import { AnimatedNumber } from '../../design/Metric';
 import { DrawHint, SearchBar } from './SearchBar';
@@ -321,7 +322,7 @@ function FeaturedCard({ area, index, highlight, cell }: { area: StudyArea; index
   // Category and observation period, from the registry and the stored configuration only: a forest site's default
   // analysis window (what the card opens), an urban area's land-cover years (what the overview compares).
   const category = land ? 'Urban land cover' : `Forest · ${area.tags[0] ?? shortBiome(area.biome)}`;
-  const win = area.default_window ?? [DEFAULT_ANALYSIS_WINDOW.start, DEFAULT_ANALYSIS_WINDOW.end];
+  const win = featuredWindow(area);   // the same window openFeatured() requests
   const period = land && lulc ? `${lulc.years[0]}–${lulc.last_year}` : `${win[0]}–${win[1]}`;
   const place = [area.country, rest.length ? state : area.region].filter(Boolean).join(' · ');
   // The card is a container: its main button opens the live analysis; a published case study gets its own link below
@@ -335,7 +336,7 @@ function FeaturedCard({ area, index, highlight, cell }: { area: StudyArea; index
     >
     <button type="button" className="flex flex-1 flex-col text-left outline-none" data-testid="featured-card-open"
       onClick={() => {
-        if (import.meta.env.DEV) console.debug('[analysis] featured card click', { id: area.id, bbox: area.bbox, window: DEFAULT_ANALYSIS_WINDOW });
+        if (import.meta.env.DEV) console.debug('[analysis] featured card click', { id: area.id, bbox: area.bbox, window: win });
         // The site's default window (measured-analysable years): a stored result for it opens instantly.
         openFeatured(area);
       }}

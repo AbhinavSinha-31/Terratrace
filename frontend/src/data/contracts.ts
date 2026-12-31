@@ -61,6 +61,8 @@ export interface StudyArea {
   custom?: boolean;
   /** Featured only: the standard window moved inward to MEASURED analysable years (absent offline). */
   default_window?: [number, number];
+  /** Featured forest sites: the recorded availability measurement the default window comes from (also offline). */
+  measured_default_window?: { window: [number, number]; method_version: string; measured_at: string; basis: string };
   /**
    * Featured only: a defined subset that is analysed instead of the whole region (e.g. the central ~1,000 km² of a
    * larger region). The backend (services/analysis.py analysis_target) analyses and limit-checks THIS footprint.
@@ -93,6 +95,9 @@ export interface FeaturedSummaryItem {
   id: string;
   default_window: [number, number];
   status: 'READY' | 'INVALID_ANALYSIS' | 'UNAVAILABLE' | 'RUNNING' | 'NOT_RUN' | string;
+  /** RUNNING only: the backend job computing the default window, and its REAL stage (QUEUED while it waits). */
+  job_id?: string;
+  stage?: string;
   reasonCode: string | null;
   reason: string | null;
   issueYears?: number[][];

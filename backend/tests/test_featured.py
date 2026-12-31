@@ -50,11 +50,38 @@ def store(aid, b, c, result):
 
 
 def test_default_window_moves_inward_to_measured_analysable_years():
-    assert featured.default_window("hasdeo-arand") == analysis.DEFAULT_WINDOW, "unmeasured: the standard window"
+    # Not measured on this server: the measurement recorded in the registry (same method version), not 2018–2025.
+    assert featured.default_window("hasdeo-arand") == (2019, 2025)
     avail("hasdeo-arand", {2018: False, 2024: False})
     assert featured.default_window("hasdeo-arand") == (2019, 2025), "2018 not analysable -> 2019; 2025 is"
     avail("similipal", {})
     assert featured.default_window("similipal") == (2018, 2025)
+
+
+RECORDED = {"rondonia-frontier": (2019, 2025), "hasdeo-arand": (2019, 2025), "similipal": (2018, 2025), "silent-valley": (2019, 2025)}
+
+
+@pytest.mark.parametrize("aid", sorted(RECORDED))
+def test_card_window_is_stable_before_availability_is_measured(aid):
+    """Regression 2026-12-30: after a restart (empty cache) the Rondônia card said 2018–2025 and opened a 2018–2025
+    analysis; once availability was measured it said 2019–2025. The recorded measurement keeps both identical."""
+    unmeasured = featured.default_window(aid)
+    assert unmeasured == RECORDED[aid]
+    items = {a["id"]: a for a in client.get("/api/study-areas").json()["items"]}
+    assert items[aid]["default_window"] == list(RECORDED[aid])
+    summary = {i["id"]: i for i in client.get("/api/featured/summary").json()["items"]}
+    assert summary[aid]["default_window"] == list(RECORDED[aid])
+
+
+def test_recorded_window_matches_live_measurement_rule():
+    """The recorded window is what the live rule derives from the same measurement (2018 fails seasonal coverage)."""
+    avail("rondonia-frontier", {2016: False, 2017: False, 2018: False})
+    assert featured.default_window("rondonia-frontier") == RECORDED["rondonia-frontier"]
+
+
+def test_recorded_window_of_another_method_version_is_ignored(monkeypatch):
+    monkeypatch.setattr(sc, "METHOD_VERSION", "tt-ee-9.9")
+    assert featured.default_window("rondonia-frontier") == analysis.DEFAULT_WINDOW
 
 
 def test_study_areas_carry_their_default_window():
