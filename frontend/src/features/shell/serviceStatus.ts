@@ -17,7 +17,7 @@ export function badgeState(health: SystemHealth | undefined, checking: boolean, 
 }
 
 export const BADGE: Record<BadgeState, { label: string; short: string; dot: string }> = {
-  online: { label: 'Live analysis online', short: 'Online', dot: 'bg-live' },
+  online: { label: 'Analysis service online', short: 'Online', dot: 'bg-live' },
   waking: { label: 'Waking up…', short: 'Waking', dot: 'bg-warn' },
   offline: { label: 'Analysis offline', short: 'Offline', dot: 'bg-ink-4' },
 };

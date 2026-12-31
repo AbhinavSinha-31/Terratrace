@@ -283,6 +283,10 @@ class Job:
         self.id = uuid.uuid4().hex[:16]
         self.aid, self.aoi, self.b, self.c, self.key = aid, aoi, b, c, key
         self.created = time.monotonic()
+        self.started: float | None = None   # when a pool worker began executing it (None while QUEUED)
+        # Client request ids that asked for this job (a job is shared by identical requests). A cancel that names its
+        # request id only stops the job when no other request still waits for it.
+        self.watchers: set[str] = set()
         self.status = "QUEUED"          # QUEUED | RUNNING | terminal
         self.stage = "QUEUED"           # public stage
         self.provider_stage: str | None = None
@@ -376,6 +380,20 @@ def _job_budget() -> float:
     return settings.ee_timeout_s + settings.ee_request_deadline_s
 
 
+def _queue_budget() -> float:
+    """Longest a job may wait in the pool queue before it starts. Waiting is not computing: it never uses the
+    computation budget (bug 2026-12-30: a Rondônia job queued 120 s behind another analysis nearly timed out, and one
+    queued for 300 s was reported as an Earth Engine timeout although it never started)."""
+    return _job_budget()
+
+
+def _overdue(job: Job, now: float | None = None) -> bool:
+    now = time.monotonic() if now is None else now
+    if job.started is None:
+        return now - job.created > _queue_budget()
+    return now - job.started > _job_budget()
+
+
 # ----------------------------------------------------------------------------- where no imagery can exist
 # Every area can be opened and analysed (2026-10-10: no forest-based refusal). Two cases have no satellite imagery at
 # all; the analysis completes at once with an explicit UNAVAILABLE result (no Earth Engine work), and the reference
@@ -412,34 +430,60 @@ def create_job(aid: str, b: int, c: int, rid: str | None = None) -> Job:
         _rid_key[rid] = key
         if len(_rid_key) > 500:   # bounded
             _rid_key.pop(next(iter(_rid_key)))
+    watcher = rid or f"anon-{uuid.uuid4().hex[:8]}"   # a request without an id can never be cancelled by another one
     with _jobs_lock:
         running = _expire_if_overdue(_active.get(key))
-        # Identical requests share ONE job (no duplicate Earth Engine work) — unless that job has exceeded its whole
+        # Identical requests share ONE job (no duplicate Earth Engine work) — unless that job has exceeded its
         # budget without finishing (a hung request): then it is abandoned and a fresh job starts.
-        if running is not None and not running.done and time.monotonic() - running.created < _job_budget():
+        if running is not None and not running.done and not _overdue(running):
+            running.watchers.add(watcher)
             log.info("[%s] joined by a new request for %s %s-%s", running.id, aid, b, c)
             return running
         if running is not None and not running.done:
-            log.warning("[%s] exceeded %.0f s without finishing; starting a fresh job", running.id, _job_budget())
+            log.warning("[%s] exceeded its budget without finishing; starting a fresh job", running.id)
         job = Job(aid, aoi, b, c, key)
+        job.watchers.add(watcher)
         _jobs[job.id] = job
-        _active[key] = job
         if len(_jobs) > 300:   # bounded registry: forget the oldest finished jobs
             for jid in [j for j, x in _jobs.items() if x.done][:100]:
                 _jobs.pop(jid, None)
+        # A STORED deterministic outcome is answered at once, never queued behind other computations (bug 2026-12-30:
+        # the stored Rondônia result was only looked up once a pool worker was free, so its card showed Processing for
+        # five minutes and then a false timeout). Same cache and same envelope as the pool path.
+        stored = _stored_outcome(aid, aoi, key)
+        if stored is not None:
+            job.started = job.created
+            job.finish(_from_result(aid, aoi, b, c, stored))
+            log.info("[%s] served the stored %s result for %s %s-%s without queueing", job.id, stored["status"], aid, b, c)
+            return job
+        _active[key] = job
     log.info("[%s] QUEUED aoi=%s area_km2=%s window=%s-%s", job.id, aid, aoi.get("area_km2"), b, c)
     job.future = _POOL.submit(_execute, job)
     return job
 
 
+def _stored_outcome(aid: str, aoi: dict[str, Any], key: str) -> dict[str, Any] | None:
+    """The cached deterministic result the pool would return for this job, when it can be answered without running it:
+    the area is within the limit (an over-limit area is refused, whatever is stored) and its reference context is
+    already cached (the envelope embeds it; the pool path measures it first when missing). Never computes."""
+    if _area_limit(aoi) or not area_context.cached(aid):
+        return None
+    return _results.get(key) or _load_result(key)
+
+
 def _expire_if_overdue(job: Job | None) -> Job | None:
-    """A job past its whole budget is finished as an honest timeout (ERROR, retryable), whoever looks at it first —
-    the poll, the stored-status read, the progress read or a new request for the same analysis. So no job can stay
-    QUEUED / RUNNING indefinitely, even if its worker is blocked in an Earth Engine call or nobody polls it."""
-    if job is not None and not job.done and time.monotonic() - job.created > _job_budget():
-        job.cancel.set()   # the worker stops at its next stage boundary
-        job.finish(_envelope(job.aid, job.aoi, job.b, job.c, "ERROR", code="analysis_timeout",
-                             user_message="Earth Engine did not complete the analysis in time (request timed out). No forest-change measurements were generated."))
+    """A job past its budget is finished honestly, whoever looks at it first — the poll, the stored-status read, the
+    progress read or a new request for the same analysis. So no job can stay QUEUED / RUNNING indefinitely, even if
+    its worker is blocked in an Earth Engine call or nobody polls it.
+      - still QUEUED after the queue budget: UNAVAILABLE `analysis_busy` (it never started — not an Earth Engine timeout);
+      - computing past the computation budget: ERROR `analysis_timeout`."""
+    if job is not None and not job.done and _overdue(job):
+        job.cancel.set()   # the worker stops at its next stage boundary (a queued job never starts)
+        if job.started is None:
+            job.finish(_envelope(job.aid, job.aoi, job.b, job.c, "UNAVAILABLE", code="analysis_busy"))
+        else:
+            job.finish(_envelope(job.aid, job.aoi, job.b, job.c, "ERROR", code="analysis_timeout",
+                                 user_message="Earth Engine did not complete the analysis in time (request timed out). No forest-change measurements were generated."))
     return job
 
 
@@ -447,9 +491,17 @@ def get_job(job_id: str) -> Job | None:
     return _expire_if_overdue(_jobs.get(job_id))
 
 
-def cancel_job(job_id: str) -> Job | None:
+def cancel_job(job_id: str, rid: str | None = None) -> Job | None:
+    """Cancel a job. With `rid` (the request that is leaving), the job is only cancelled when no other request still
+    waits for it — a shared job keeps running for the others."""
     job = _jobs.get(job_id)
     if job is not None and not job.done:
+        if rid is not None:
+            with _jobs_lock:
+                job.watchers.discard(rid)
+                if job.watchers:
+                    log.info("[%s] request left; %d other request(s) still waiting", job.id, len(job.watchers))
+                    return job
         job.cancel.set()      # the worker stops at its next stage boundary (an in-flight EE request cannot be aborted)
         job.finish(None, status="CANCELLED")
         log.info("[%s] CANCELLED by the user", job.id)
@@ -460,7 +512,12 @@ def _execute(job: Job) -> None:
     """Worker: the complete lifecycle of one analysis job (runs in the analysis pool)."""
     aid, aoi, b, c, key = job.aid, job.aoi, job.b, job.c, job.key
     t0 = time.monotonic()
+    job.started = t0
     try:
+        if job.done or job.cancel.is_set():
+            # Cancelled, or expired while it waited in the queue: nobody is waiting for it — never start Earth Engine work.
+            log.info("[%s] not started: already %s", job.id, job.status)
+            return
         # VALIDATING — geometry, coordinates and limits only (no Earth Engine call).
         job.enter("validating_aoi")
         geom = validate_aoi(analysis_target(aoi)["geometry"], enforce_limits=False)
@@ -698,6 +755,8 @@ async def run(aid: str, b: int, c: int, rid: str | None = None) -> dict[str, Any
     """Synchronous-style analysis (GET /api/analysis/{aid}): create or join the job and wait for it for at most
     ee_timeout_s. If it is still computing, answer analysis_timeout — the job continues and a Retry joins it."""
     job = create_job(aid, b, c, rid)
+    if job.future is None:   # answered at once from the stored result (never queued)
+        return job.envelope or _envelope(aid, job.aoi, b, c, "ERROR", code="analysis_failed")
     try:
         await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(job.future)), timeout=settings.ee_timeout_s)
     except (asyncio.TimeoutError, TimeoutError):

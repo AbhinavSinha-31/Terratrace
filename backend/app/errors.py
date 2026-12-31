@@ -26,6 +26,9 @@ PUBLIC_MESSAGES: dict[str, tuple[str, bool]] = {
                            "Try a smaller area or shorter analysis window.", False),
     "insufficient_imagery": ("Insufficient usable imagery: there is not enough satellite imagery over this area for the requested years. "
                              "No forest-change measurements were generated.", False),
+    # Queued behind other analyses for the whole queue budget: it never started, so nothing was computed.
+    "analysis_busy": ("Other analyses were running and this one could not start in time. "
+                      "No measurements were generated. Try again in a few minutes.", True),
     "analysis_failed": ("The analysis could not be completed. No forest-change measurements were generated.", True),
     # Earth Engine could not be reached at all (DNS / network down on the machine running TERRATRACE).
     "earth_engine_unreachable": ("Google Earth Engine could not be reached — the network connection to Google Earth Engine failed. "

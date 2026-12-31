@@ -1,5 +1,5 @@
 import type { StudyArea } from '../../data/contracts';
-import { featuredArea } from '../../data/studyAreaIndex';
+import { featuredArea, featuredWindow } from '../../data/studyAreaIndex';
 import { useUi } from '../../state/store';
 
 /** Open a featured area the same way from every entry point (card, Try chip, overview row, globe marker, search):
@@ -7,10 +7,8 @@ import { useUi } from '../../state/store';
  *  stored land-cover map is drawn with its Classes layer. */
 export function openFeatured(area: StudyArea) {
   const land = area.focus === 'land';
-  useUi.getState().openAnalysis(area.id, {
-    name: area.name, geometry: area.geometry,
-    window: area.default_window ? { start: area.default_window[0], end: area.default_window[1] } : undefined, run: !land,
-  });
+  const [start, end] = featuredWindow(area);   // exactly the window the card shows
+  useUi.getState().openAnalysis(area.id, { name: area.name, geometry: area.geometry, window: { start, end }, run: !land });
   if (land) useUi.getState().setTab('land');
 }
 

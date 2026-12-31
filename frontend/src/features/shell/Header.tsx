@@ -101,7 +101,7 @@ function StatusPill() {
         <div className="p-4">
           <div className="t-label text-ink-3">Service status</div>
           <ServiceList rows={rows} checking={checking} />
-          <p className="mt-3 text-[11px] leading-relaxed text-ink-4">TERRATRACE never shows simulated results: measurements appear only for completed, validated (published) analyses.</p>
+          <p className="mt-3 text-[11px] leading-relaxed text-ink-4">TERRATRACE never shows simulated results: measurements appear only for completed, validated (published) analyses. This status is the service's; each analysis shows its own state.</p>
           <button className="tt-press mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-md bg-accent/12 text-[12.5px] font-medium text-accent shadow-[0_0_0_1px_rgba(69,208,196,0.4)] hover:bg-accent/20 disabled:opacity-50"
             disabled={checking}
             onClick={() => { for (const k of ['health', 'service-status', 'imagery', 'imagery-availability', 'basemaps']) void queryClient.invalidateQueries({ queryKey: [k] }); }}>

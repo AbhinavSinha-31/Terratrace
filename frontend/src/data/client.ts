@@ -204,8 +204,10 @@ export const client = {
     return request<AnalysisJob>(`${API}/analysis-jobs/${encodeURIComponent(jobId)}`, { timeoutMs: 15000 });
   },
 
-  cancelAnalysisJob(jobId: string): Promise<AnalysisJob> {
-    return request<AnalysisJob>(`${API}/analysis-jobs/${encodeURIComponent(jobId)}/cancel`, { method: 'POST', timeoutMs: 15000 });
+  /** With `rid`, only this request leaves the job: a job shared with other requests keeps running for them. */
+  cancelAnalysisJob(jobId: string, rid?: string | null): Promise<AnalysisJob> {
+    const q = rid ? `?rid=${encodeURIComponent(rid)}` : '';
+    return request<AnalysisJob>(`${API}/analysis-jobs/${encodeURIComponent(jobId)}/cancel${q}`, { method: 'POST', timeoutMs: 15000 });
   },
 
   /** Years outside the analysed window (Time Machine / charts). Never affects the window's result. */

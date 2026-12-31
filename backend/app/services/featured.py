@@ -35,11 +35,21 @@ def forest_ids() -> list[str]:
 
 
 def default_window(aid: str) -> tuple[int, int]:
-    """The standard window moved inward to measured-analysable years (unchanged while availability is unmeasured)."""
+    """The standard window moved inward to measured-analysable years.
+
+    Source, in order: this server's cached availability measurement; else the measurement recorded in the registry
+    (`measured_default_window`, same method version only); else the standard window. The recorded measurement keeps
+    the card's window and the analysis it opens identical after a restart has emptied the cache (bug 2026-12-30: the
+    Rondônia card said 2018–2025 until availability was re-measured, then the window jumped to 2019–2025)."""
     from . import imagery   # imagery imports analysis; imported lazily
+    from . import science as sc
     b, c = analysis.DEFAULT_WINDOW
     av = imagery.cached_availability(aid)
     if not av:
+        rec = (registry.get(aid, include_hidden=True) or {}).get("measured_default_window") or {}
+        w = rec.get("window")
+        if rec.get("method_version") == sc.METHOD_VERSION and isinstance(w, list) and len(w) == 2 and b <= w[0] < w[1] <= c:
+            return w[0], w[1]
         return b, c
     ok = [y["year"] for y in av["years"] if y.get("analysable") and b <= y["year"] <= c]
     return (ok[0], ok[-1]) if len(ok) >= 2 else (b, c)

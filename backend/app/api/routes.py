@@ -293,8 +293,9 @@ def get_analysis_job(job_id: str = Path(..., pattern=JOB_ID)) -> dict[str, Any]:
 
 
 @router.post("/analysis-jobs/{job_id}/cancel")
-def cancel_analysis_job(job_id: str = Path(..., pattern=JOB_ID)) -> dict[str, Any]:
-    job = analysis.cancel_job(job_id)
+def cancel_analysis_job(job_id: str = Path(..., pattern=JOB_ID), rid: str | None = Query(None, pattern=RID)) -> dict[str, Any]:
+    """Cancel a job. With `rid`, only that request leaves: a job shared with other requests keeps running for them."""
+    job = analysis.cancel_job(job_id, rid)
     if job is None:
         raise _err(404, "not_found", "This analysis job is no longer available.")
     return job.public()
