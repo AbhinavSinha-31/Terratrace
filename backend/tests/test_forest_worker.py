@@ -358,10 +358,13 @@ def real_worker():
 
         def _route(self):
             seen.append(self.headers.get("authorization"))
+            # Read the whole request body BEFORE answering — also for a 401, as a real HTTP server does. Answering and
+            # closing with the body still unread makes Windows abort the socket (WinError 10053), and the client can
+            # then lose the 401 that was already sent: ~6% of requests under load (flaky wrong-token test, 2027-01-02).
+            self.rfile.read(int(self.headers.get("content-length") or 0))
             if self.headers.get("authorization") != f"Bearer {GOOD}":
                 return self._send(401, {"error": {"code": "unauthorized", "message": "Missing or invalid bearer token."}})
             if self.command == "POST" and self.path == forest_worker.JOB_PATH:
-                self.rfile.read(int(self.headers.get("content-length") or 0))
                 return self._send(202, {"jobId": "j-1", "status": "QUEUED"})
             if self.path == "/api/jobs/j-1":
                 return self._send(200, {"status": "READY", "step": None})
