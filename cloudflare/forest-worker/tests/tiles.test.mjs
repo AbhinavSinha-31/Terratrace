@@ -129,7 +129,8 @@ test("layer rules: pre-2016 forest/change withheld, unknown kind/year/tile → 4
   assert.equal((await tile("change", 2025, 10, 1, 1, "?baseline=2010")).status, 404);
   assert.equal((await tile("change", 2019, 10, 1, 1, "?baseline=2025")).status, 404);
   assert.equal((await tile("canopy", 2020, 10, 1, 1)).status, 404);
-  assert.equal((await tile("imagery", 2026, 10, 1, 1)).status, 404, "the current year has no annual composite");
+  const thisYear = new Date().getUTCFullYear();   // was a fixed 2026, which stopped being the current year on 2027-01-01
+  assert.equal((await tile("imagery", thisYear, 10, 1, 1)).status, 404, "the current year has no annual composite");
   assert.equal((await tile("imagery", 2020, 3, 8, 1)).status, 404, "x outside the zoom level");
   assert.equal((await tile("imagery", 2020, 25, 1, 1)).status, 404);
   assert.equal((await tile("imagery", 2020, 10, 1, 1, "?baseline=abc")).status, 422);
