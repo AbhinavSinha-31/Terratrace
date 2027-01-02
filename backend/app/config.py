@@ -171,6 +171,9 @@ class Settings:
     # whitespace (a pasted trailing newline or space) is removed when it is read.
     forest_worker_url: str | None = (os.environ.get("TT_FOREST_WORKER_URL") or "").strip().rstrip("/") or None
     forest_worker_token: str | None = field(default=_secret("TT_FOREST_WORKER_TOKEN"), repr=False)
+    # Durable copies of computed results in the Worker's private R2 store (services/durable_store.py), used only when
+    # the Worker is configured. "off" switches it off without a deploy (rollback); any other value means "worker".
+    result_store: str = "off" if os.environ.get("TT_RESULT_STORE", "worker").strip().lower() == "off" else "worker"
 
     # Supabase accounts (app/auth.py). The backend only VERIFIES access tokens; it never holds the service_role key.
     # New projects sign tokens with asymmetric keys (published at SUPABASE_URL/auth/v1/.well-known/jwks.json); older ones

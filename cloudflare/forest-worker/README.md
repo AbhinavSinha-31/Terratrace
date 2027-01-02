@@ -8,10 +8,11 @@ Status: deployed. **Production** = the top level of `wrangler.jsonc` (Worker `te
 
 | Piece | File | Role |
 |---|---|---|
-| HTTP API | `src/http.js` | `POST /api/jobs/forest-change`, `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/result`, `GET /api/tiles/:aid/:kind/:year/:z/:x/:y[?baseline=]`, `GET /api/health` |
+| HTTP API | `src/http.js` | `POST /api/jobs/forest-change`, `GET /api/jobs/:id`, `POST /api/jobs/:id/cancel`, `GET /api/jobs/:id/result`, `GET /api/tiles/:aid/:kind/:year/:z/:x/:y[?baseline=]`, `PUT\|GET /api/store/:ns/:key`, `GET /api/health` |
 | Queue consumer | `src/consumer.js` | One message is one step (`max_batch_size` 1). `{type:"step", jobId, version}` leases the job, runs one pipeline step and commits it. `{type:"layer", aid, key}` builds one map-layer request body. |
 | `ForestJob` DO | `src/job.js` | One per job. Holds the state, the request text (as `wire_part` rows), status, an event log and usage counters. |
 | `AoiLayers` DO | `src/layers.js` | One per analysed area. Holds the map-layer bodies, the EE map ids (3 h TTL, single-flight creation), and the READY event windows used for baseline inference. |
+| Document store | `src/store.js` | The backend's durable results in private R2 (`store/v1/<ns>/<key>.json`): SHA-256 verified on write and on read, version-checked, provenance in the object's metadata. Always needs the bearer token; no delete, no listing. See `DEPLOY.md` → Durable result store. |
 | EE REST | `src/ee.js` | Service-account auth and error classification from `../ee-rest-poc`. Posts pre-serialised bodies and never re-serialises them. |
 
 - **State never travels in messages.** A message carries `{jobId, version}` only. The state stays in DO SQLite: 74 KB for Silent Valley, 121 KB at most for 1984–2025. The request text is stored as parts outside the state and joined only when it is sent.
