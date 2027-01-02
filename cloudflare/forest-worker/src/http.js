@@ -4,6 +4,7 @@
 //   POST /api/jobs/:jobId/cancel
 //   GET  /api/jobs/:jobId/result      the analysis result (as the Python backend returns it) once READY
 //   GET  /api/tiles/:aid/:kind/:year/:z/:x/:y[?baseline=YYYY]   Forest Change map tiles (R2-cached)
+//   PUT|GET /api/store/:ns/:key       the backend's method-versioned documents, integrity-checked (store.js)
 import { begin, AnalysisError } from "../../forest-js/src/forest/pipeline.js";
 import { LAYER_KINDS, TWO_YEAR_KINDS, layerName, tileRouteError, tileCacheKey, TILE_STYLE_VERSION } from "../../forest-js/src/forest/layers.js";
 import { METHOD_VERSION } from "../../forest-js/src/forest/science.js";
@@ -11,6 +12,7 @@ import { F } from "../../forest-js/src/ee/serializer.js";
 import { pyDumps } from "../../forest-js/src/ee/pyjson.js";
 import { tileUrl } from "./ee.js";
 import { sha256Hex } from "./consumer.js";
+import { handleStore } from "./store.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...headers } });
@@ -215,6 +217,7 @@ export async function handleFetch(request, env) {
       if (p.length === 4 && p[3] === "events" && request.method === "GET" && __TT_TEST_HOOKS__ && env.TT_ENABLE_TEST_HOOKS === "1") { return json(await stub.eventLog()); }
       return err(405, "method_not_allowed", "Method not allowed.");
     }
+    if (p[1] === "store" && p.length === 4) return await handleStore(request, env, p[2], decodeURIComponent(p[3]));
     if (p[1] === "tiles" && p.length === 8 && request.method === "GET") {
       const [, , aid, kind, ys, zs, xs, yys] = p;
       const ints = [ys, zs, xs, yys].map((v) => (/^\d{1,7}$/.test(v) ? Number(v) : NaN));

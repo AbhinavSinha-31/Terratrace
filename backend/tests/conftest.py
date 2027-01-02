@@ -35,6 +35,20 @@ def _earth_engine_host_resolves(monkeypatch):
     monkeypatch.setattr(analysis, "_ee_reachable", lambda: True)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_result_store(monkeypatch):
+    """The durable result store (services/durable_store.py) never reaches a network in tests: tests that configure a
+    fake Worker URL get a store that is down (503); test_durable_store.py installs an in-memory Worker store."""
+    import httpx
+
+    from app.services import durable_store
+    monkeypatch.setattr(durable_store, "_transport", httpx.MockTransport(lambda r: httpx.Response(503, json={"error": {"code": "store_unavailable"}})))
+    durable_store.reset()
+    yield
+    durable_store.flush(5)
+    durable_store.reset()
+
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"fake-tile"
 
 

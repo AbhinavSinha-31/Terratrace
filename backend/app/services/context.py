@@ -258,7 +258,7 @@ def cached(aid: str) -> dict[str, Any] | None:
         try:
             doc = json.loads(_path(aid).read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            doc = None
+            doc = _restore(aid)
         if doc is not None and doc.get("context_version") == CONTEXT_VERSION:
             _memory[aid] = doc
         else:
@@ -269,6 +269,20 @@ def cached(aid: str) -> dict[str, Any] | None:
     if fail and time.monotonic() - fail[1] < FAILURE_TTL_S:
         return unavailable(fail[0])
     return None
+
+
+def _restore(aid: str) -> dict[str, Any] | None:
+    """A local miss answered from the durable store (measured before a restart); written back to the local file."""
+    from . import durable_store   # imported lazily: analysis imports this module
+    doc = durable_store.get("context", f"{aid}-{CONTEXT_VERSION}")
+    if doc is None or doc.get("context_version") != CONTEXT_VERSION:
+        return None
+    try:
+        CACHE.mkdir(parents=True, exist_ok=True)
+        _path(aid).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        log.warning("Area context cache write failed: %s", e)
+    return doc
 
 
 def ensure(aid: str, geometry: dict[str, Any]) -> dict[str, Any]:
@@ -293,4 +307,6 @@ def ensure(aid: str, geometry: dict[str, Any]) -> dict[str, Any]:
         _path(aid).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
     except OSError as e:
         log.warning("Area context cache write failed: %s", e)
+    from . import durable_store
+    durable_store.put("context", f"{aid}-{CONTEXT_VERSION}", doc, engine="python")   # freshly measured: also kept durably
     return {**doc, "layers": layers_for(aid)}

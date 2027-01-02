@@ -150,7 +150,17 @@ def _load(key: str) -> dict[str, Any] | None:
         return _availability[key]
     f = CACHE / f"{key}.json"
     if not f.exists():
-        return None
+        from . import durable_store   # a local miss answered from the durable store (measured before a restart)
+        doc = durable_store.get("availability", key)
+        if doc is None or doc.get("method_version") != sc.METHOD_VERSION:
+            return None
+        try:
+            CACHE.mkdir(parents=True, exist_ok=True)
+            f.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+        _availability[key] = doc
+        return doc
     try:
         doc = json.loads(f.read_text(encoding="utf-8"))
     except ValueError:
@@ -166,6 +176,8 @@ def _save(key: str, doc: dict[str, Any]) -> None:
     _availability[key] = doc
     CACHE.mkdir(parents=True, exist_ok=True)
     (CACHE / f"{key}.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    from . import durable_store
+    durable_store.put("availability", key, doc, engine="python")   # freshly measured: also kept durably
 
 
 def purge_stale() -> int:

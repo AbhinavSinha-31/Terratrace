@@ -27,6 +27,7 @@ import concurrent.futures
 import json
 import logging
 import math
+import os
 import re
 import threading
 import time
@@ -40,6 +41,7 @@ from ..lru import LRUDict
 from ..providers import forest_worker, registry
 from ..providers.earth_engine.provider import RESTRICTED_MODE, EarthEngineError, is_memory_limit, provider as ee_provider
 from . import context as area_context
+from . import durable_store
 from . import science as sc
 from .geometry import Aoi, AoiError, validate_aoi
 
@@ -431,6 +433,9 @@ def create_job(aid: str, b: int, c: int, rid: str | None = None) -> Job:
         if len(_rid_key) > 500:   # bounded
             _rid_key.pop(next(iter(_rid_key)))
     watcher = rid or f"anon-{uuid.uuid4().hex[:8]}"   # a request without an id can never be cancelled by another one
+    # Restore a stored outcome (and its area context) from the durable store BEFORE taking the job lock, so a store
+    # read never holds up other requests; under the lock the same lookup is then a local read.
+    _stored_outcome(aid, aoi, key)
     with _jobs_lock:
         running = _expire_if_overdue(_active.get(key))
         # Identical requests share ONE job (no duplicate Earth Engine work) — unless that job has exceeded its
@@ -665,7 +670,7 @@ def _load_history(key: str) -> dict[str, Any] | None:
     if key in _history:
         return _history[key]
     f = RESULTS / f"{key}.json"
-    if not f.exists():
+    if not f.exists() and not _rehydrate("history", key, f):
         return None
     try:
         doc = json.loads(f.read_text(encoding="utf-8"))
@@ -688,6 +693,7 @@ def _compute_history(aid: str, aoi: dict[str, Any], b: int, c: int, key: str) ->
     _history[key] = doc
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / f"{key}.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    durable_store.put("history", key, doc, engine="worker" if engine is forest_worker.client else "python")   # kept durably
     log.info("History %s (outside %s-%s): %d years in %.1fs", aid, b, c, len(doc["years"] or []), time.monotonic() - t0)
     return doc
 
@@ -818,12 +824,35 @@ def _save_result(key: str, result: dict[str, Any], geometry: dict[str, Any]) -> 
     doc["method_version"] = sc.METHOD_VERSION
     doc["geometry"] = geometry
     (RESULTS / f"{key}.json").write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    engine = "worker" if forest_worker.enabled() else "python"   # the engine _execute computed it with
+    durable_store.put("results", key, doc, engine=engine)   # freshly computed: also kept in the durable store (survives restarts)
+
+
+def _rehydrate(ns: str, key: str, f) -> bool:
+    """A local miss answered from the durable store: the stored document becomes the local file again (exactly as it
+    was written), then the caller's own checks (method version, status, validity scope) run on it as on any file.
+    Never uploads anything."""
+    entry = durable_store.get_entry(ns, key)
+    if entry is None:
+        return False
+    doc, meta = entry
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+        when = meta.get("computed_at") or meta.get("stored_at")
+        if when:   # the file keeps the time it was computed (stored_status reports it as stored_at), not the restore time
+            os.utime(f, (when, when))
+    except OSError as e:
+        log.warning("Could not write the restored %s %s: %s", ns, key, e)
+        return False
+    log.info("Restored %s %s from the durable store", ns, key)
+    return True
 
 
 def _load_result(key: str) -> dict[str, Any] | None:
     """A cached result is reused only if it was produced by the CURRENT scientific method."""
     f = RESULTS / f"{key}.json"
-    if not f.exists():
+    if not f.exists() and not _rehydrate("results", key, f):
         return None
     try:
         doc = json.loads(f.read_text(encoding="utf-8"))

@@ -56,6 +56,7 @@ see [Switching to Starter + disk](#switching-to-starter--disk-later) to keep res
 | `TT_PRECOMPUTE_FEATURED` | `false` in production: featured investigations are computed when a visitor opens them, not after every start (saves Earth Engine quota). |
 | `TT_FOREST_WORKER_URL` | Forest Change Worker origin (https, no path). Production: `https://terratrace-forest-worker.terratrace-forest-worker.workers.dev`. Unset = the backend runs Forest Change itself. |
 | `TT_FOREST_WORKER_TOKEN` | **Secret.** That Worker's `TT_API_TOKEN` (section 3). Server-side only — never a `VITE_*` variable. Surrounding whitespace is ignored. |
+| `TT_RESULT_STORE` | Optional. Unset (default) = computed results are also kept in the Worker's private R2 document store and survive restarts, whenever the two Worker variables are set. `off` = not used (rollback without a code deploy). |
 | `SUPABASE_URL` | Supabase project URL; the backend verifies users' sign-in tokens with the project's public keys. |
 | `GEMINI_API_KEY` | Google Gemini API key for Ask TerraTrace (secret; backend only). |
 | `TT_CHAT_ENABLED` | `true` to switch Ask TerraTrace on. |
@@ -74,7 +75,9 @@ restart the running instance).
   An open tab checks every 60 s (paused while the tab is hidden), which keeps the backend awake while someone is using it.
 - **The cache is empty on every start** (deploy, restart or wake): `TT_CACHE_DIR` is created then. Stored results,
   map tiles **and areas drawn by visitors** are gone; a drawn area must be drawn (or selected) again, and gets the same
-  id. With the Forest Worker, its Forest Change map tiles stay cached in R2 across backend restarts.
+  id. With the Forest Worker, its Forest Change map tiles stay cached in R2 across backend restarts, and so do the
+  computed results, year histories, area contexts and imagery availability (the durable result store, below):
+  after a wake the first request for a stored analysis reads it back instead of computing it again.
 - **Running analyses are lost** if the service sleeps or restarts mid-run; the browser shows the analysis as failed and
   it can be run again.
 
@@ -170,12 +173,32 @@ Authentication → Providers → Google: paste the client ID and secret. Then re
 - Browser dev tools → Network: no request carries a Gemini, Earth Engine or Worker key; Supabase requests carry only
   the anon key and the user's own token.
 
+### Durable result store (Worker R2)
+
+`backend/app/services/durable_store.py` ↔ `cloudflare/forest-worker/src/store.js` (`PUT|GET /api/store/:ns/:key`).
+
+- **What is stored:** only documents the backend has just computed — `results` (READY / UNAVAILABLE / INVALID_ANALYSIS,
+  never ERROR or diagnostic), `history`, `availability` (all keyed and checked by `method_version`) and `context`
+  (by `context_version`). Old local files and documents read back from the store are never uploaded.
+- **Where:** the production bucket `tt-forest-tiles`, prefix `store/v1/<ns>/<key>.json` (tiles use `<method>/s1/…`).
+  The bucket stays private; only the Worker reads and writes it, and the store routes always need the Worker token.
+  There is no delete and no listing route.
+- **Integrity and provenance:** the SHA-256 of the body is checked by the Worker on write and by the backend on read;
+  a mismatch, truncated JSON or metadata that does not match the key is a miss (the Worker answers 409 and keeps the
+  object for inspection). Each object records its schema, version, producer, engine (`worker`/`python`), the backend
+  commit (`RENDER_GIT_COMMIT`), computed and stored times. A restored result keeps its computed time as `stored_at`.
+- **Method versions:** a Worker refuses documents of any method other than its own; the backend checks the version
+  again after reading. After a method change, old objects are simply never asked for again (new keys).
+- **Failure:** best effort — a store failure never fails or delays an analysis (writes run in the background); a miss is
+  remembered for 10 minutes, an unavailable store for 1 minute.
+
 ## 7. Rollback
 
 | What | How | Effect |
 |---|---|---|
 | Forest Change back to the Python backend | Render → Environment: delete `TT_FOREST_WORKER_URL` (or `TT_FOREST_WORKER_TOKEN`) → Save, rebuild and deploy | The backend runs analyses and tiles on Earth Engine itself, exactly as before the Worker. Nothing else changes. |
 | Worker code | `wrangler deployments list --name terratrace-forest-worker`, then `wrangler rollback <version-id>` (in `cloudflare/forest-worker`) | The previous Worker version serves within seconds; Durable Object state and R2 tiles are kept. |
+| Durable result store | Render → Environment: `TT_RESULT_STORE=off` → Save, rebuild and deploy (no code change) | The backend stops reading and writing the store and behaves as before (results on local disk only). Stored objects stay in R2 untouched; a Worker without the store route answers 404 to it, which the backend treats as a miss. |
 | Frontend | Cloudflare dashboard → Workers & Pages → `terratrace` → Deployments → a previous production deployment → **Rollback** (or `wrangler pages deployment list --project-name terratrace` to find it) | The previous build is served at the production URL. |
 | Backend code | Render → `terratrace-api` → Events / Manual Deploy → an earlier commit, or `git revert` on `main` | Render rebuilds and restarts (the free-plan cache starts empty). |
 
