@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowLeft, BookOpenText, Building2, ChevronRight, Trees } from 'lucide-react';
-import { useQueries } from '@tanstack/react-query';
-import { lulcKey, useFeaturedSummary, useHealth, useLulcConfig, useStudyAreas, useStudyCard } from '../../data/queries';
-import { client } from '../../data/client';
+import { useFeaturedSummary, useHealth, useLulcConfig, useStudyAreas, useStudyCard } from '../../data/queries';
 import { ChatLauncher } from '../chat/ChatLauncher';
 import { selectCandidate, useUi } from '../../state/store';
 import type { StudyArea } from '../../data/contracts';
-import { fmtHa, fmtKm2, sensorNames, shortBiome } from '../../lib/format';
+import { fmtHa, fmtKm2, shortBiome } from '../../lib/format';
 import { useBreakpoint } from '../../lib/useLayout';
 import { ERAS } from '../../lib/time';
 import { featuredWindow } from '../../data/studyAreaIndex';
@@ -16,10 +14,9 @@ import { AnimatedNumber } from '../../design/Metric';
 import { DrawHint, SearchBar } from './SearchBar';
 import { SelectionPanel } from './SelectionPanel';
 import { CaseStudyCard } from '../casestudy/CaseStudyCard';
-import { CASE_STUDIES } from '../casestudy/data';
 import { openFeatured } from './openFeatured';
-import { isCaseStudyPublished } from '../../lib/published';
 import { SiteFooter } from '../shell/SourceLink';
+import { FeaturedCount, SHOWN_CASE_STUDIES, UrbanOverview, standaloneCaseStudies, urbanStripSummary, useUrbanRows } from './urbanOverview';
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -39,76 +36,6 @@ function Hero({ search = true }: { search?: boolean }) {
 }
 
 // ---------------------------------------------------------------- right panels
-const signed = (v: number, d = 1) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(d)}`;
-
-/** One urban study's headline figures — always from TERRATRACE's own stored results, never typed in. */
-interface UrbanRow { id: string; name: string; source: string; period: string; built: string | null; heat: string | null; open(): void }
-
-/** Urban studies: the featured urban ("land" focus) areas, each with its built-up change from the SAME any-city land cover
- *  (one Landsat 8 method, the same first and last year for every city), so the figures are comparable. Read-only: only
- *  stored maps are shown, nothing is computed here. A research case study's own figure stays on its case-study page.
- *  Heat-island figures are not shown while they are under review (registry "uhi_withheld"). */
-function useUrbanRows(): { rows: UrbanRow[]; loading: boolean; years: [number, number] | null; sensors: string; withheld: boolean } {
-  const items = useStudyAreas().data?.items ?? [];
-  const land = items.filter((a) => a.focus === 'land');
-  const cfg = useLulcConfig().data;
-  const years: [number, number] | null = cfg ? [cfg.years[0], cfg.last_year] : null;
-  const maps = useQueries({
-    queries: land.flatMap((area) => (years ?? []).map((y) => ({
-      queryKey: lulcKey(area.id, y), queryFn: () => client.lulc(area.id, y), staleTime: 60_000, retry: false,
-    }))),
-  });
-  const rows: UrbanRow[] = [];
-  land.forEach((area, i) => {
-    const [a, b] = [maps[2 * i]?.data, maps[2 * i + 1]?.data];
-    const built = (m: typeof a) => (m?.status === 'READY' ? m.classes?.find((c) => c.key === 'built')?.area_km2 : undefined);
-    const [ka, kb] = [built(a), built(b)];
-    if (!years || ka == null || kb == null) return;
-    rows.push({
-      id: area.id, name: area.short_name, source: `Land cover · ${cfg ? sensorNames(cfg.sensors) : 'Landsat'}, same method for every city`,
-      period: `${years[0]}→${years[1]}`, built: `${signed(kb - ka)} km² (${signed((kb / ka - 1) * 100)} %)`,
-      heat: null,   // withheld while the weather-normalised multi-period UHI is reviewed; then that method's figure
-      open: () => openFeatured(area),
-    });
-  });
-  return { rows, loading: !cfg || maps.some((q) => q.isLoading), years, sensors: cfg ? sensorNames(cfg.sensors) : '',
-           withheld: land.some((a) => a.uhi_withheld) };
-}
-
-function UrbanOverview() {
-  const { rows, loading, years, sensors, withheld } = useUrbanRows();
-  if (loading && !rows.length) return <div className="mt-4 space-y-2"><Skeleton className="h-14 rounded-md" /><Skeleton className="h-14 rounded-md" /></div>;
-  if (!rows.length) {
-    return (
-      <div className="mt-4" data-testid="overview-urban-empty">
-        <div className="text-[13px] font-medium text-ink-2">No published urban analyses yet</div>
-        <div className="mt-1 text-[11.5px] leading-snug text-ink-3">Built-up expansion and heat-island figures appear here once an urban area has been scanned. Nothing is estimated.</div>
-      </div>
-    );
-  }
-  return (
-    <ul className="mt-3 space-y-3" data-testid="overview-urban">
-      {rows.map((r) => (
-        <li key={r.id}>
-          <button onClick={r.open} className="tt-press -mx-1.5 block w-[calc(100%+12px)] rounded-md px-1.5 py-1 text-left hover:bg-hover">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="truncate text-[13px] font-medium text-ink">{r.name}</span>
-              <span className="t-data shrink-0 text-[11.5px] text-ink-3">{r.period}</span>
-            </div>
-            {r.built && <div className="mt-0.5 flex items-baseline justify-between gap-2"><span className="text-[12px] text-ink-2">Built-up land</span><span className="t-data text-[15px] text-[#f0a35e]">{r.built}</span></div>}
-            {r.heat && <div className="mt-0.5 text-[11.5px] leading-snug text-ink-2">Heat island <span className="t-data text-ink">{r.heat}</span></div>}
-            <div className="mt-0.5 text-[11px] text-ink-3">{r.source}</div>
-          </button>
-        </li>
-      ))}
-      <li className="text-[11px] leading-snug text-ink-3" data-testid="overview-urban-note">
-        TERRATRACE&apos;s own land-cover maps · {sensors} only, {years ? `${years[0]} and ${years[1]}` : 'the same years'}, the same method for every city
-        {withheld && ' · heat-island figures withheld while a weather-normalised method is reviewed'}
-      </li>
-    </ul>
-  );
-}
-
 const isControlArea = (a: StudyArea | undefined) => !!a?.tags.some((t) => /control site/i.test(t));
 
 /** Detected change of the PUBLISHED (stored READY) forest analyses of the featured areas — their own figures, read-only.
@@ -127,25 +54,12 @@ function useForestTotals() {
   return { items, ready, counted, controls, areaOf, countOf, loading: summary.isLoading };
 }
 
-/** Exactly the cards shown under "Featured investigations": the featured areas + the case studies. */
-function useFeaturedCounts() {
-  const items = useStudyAreas().data?.items ?? [];
-  const land = items.filter((a) => a.focus === 'land').length;
-  const own = standaloneCaseStudies(items).length;
-  return { total: items.length + own, forest: items.length - land, urban: land + own };
-}
-
-/** Case studies without a featured area of their own (one that has an area is a link on that area's card instead). */
-/** Case studies whose area is published (shared/published.json): a hidden area's case study has no card, even offline. */
-const SHOWN_CASE_STUDIES = CASE_STUDIES.filter((c) => isCaseStudyPublished(c.id));
-const standaloneCaseStudies = (items: StudyArea[]) => SHOWN_CASE_STUDIES.filter((c) => !items.some((a) => a.case_study === c.id));
-
 /** Quick-start chips under the search: only featured areas with a PUBLISHED result (a stored READY forest analysis,
  *  or an urban area whose stored scans the overview lists). Control sites are left out. */
 function QuickStart() {
   const items = useStudyAreas().data?.items ?? [];
   const ready = new Set((useFeaturedSummary().data?.items ?? []).filter((i) => i.status === 'READY').map((i) => i.id));
-  const urban = new Set(useUrbanRows().rows.map((r) => r.id));
+  const urban = new Set(useUrbanRows().mapped.map((r) => r.id));
   const chips = items.filter((a) => (a.focus === 'land' ? urban.has(a.id) : ready.has(a.id) && !isControlArea(a))).slice(0, 6);
   if (!chips.length) return null;
   return (
@@ -166,7 +80,7 @@ function QuickStart() {
  *  published-investigation count is in the featured header). */
 function OverviewStrip() {
   const f = useForestTotals();
-  const { rows } = useUrbanRows();
+  const urban = urbanStripSummary(useUrbanRows().rows);
   const card = (label: string, value: ReactNode, sub: string, icon: ReactNode, testId: string) => (
     <div className="tt-surface min-w-0 px-4 py-3" data-testid={testId}>
       <div className="flex items-center gap-1.5 text-[12px] text-ink-2">{icon}{label}</div>
@@ -174,14 +88,12 @@ function OverviewStrip() {
       <div className="mt-0.5 truncate text-[11.5px] text-ink-3" title={sub}>{sub}</div>
     </div>
   );
-  const u = rows[0];
   return (
     <section className="pointer-events-auto grid grid-cols-2 gap-3 md:grid-cols-3 [&>*:last-child]:col-span-2 md:[&>*:last-child]:col-span-1" aria-label="Global land overview" data-testid="overview-strip" data-map-occluder>
       {card('World forest area', <>40.6 <span className="text-[13px] text-ink-2">M km²</span></>, '31 % of land · FAO FRA 2020', <Trees size={13} className="text-forest" />, 'strip-forest')}
       {card('Detected forest change', f.counted.length ? <span className="text-[#ff8a6b]">{fmtHa(f.areaOf(f.counted))} <span className="text-[13px] text-ink-2">ha</span></span> : '—',
         f.counted.length ? `${f.countOf(f.counted)} events · ${f.counted.length} published` : 'No published analyses yet', <Trees size={13} className="text-[#ff8a6b]" />, 'strip-change')}
-      {card('Urban growth', u ? <span className="text-[#f0a35e]">{(u.built ?? u.heat ?? '').split(' (')[0]}</span> : '—',
-        u ? `${u.name}${u.built?.includes('(') ? ` ${u.built.slice(u.built.indexOf('('))}` : ''} · ${u.period}${rows.length > 1 ? ` · +${rows.length - 1} more` : ''}` : 'No published urban analyses yet', <Building2 size={13} className="text-[#f0a35e]" />, 'strip-urban')}
+      {card('Urban growth', urban.value ? <span className="text-[#f0a35e]">{urban.value}</span> : '—', urban.sub, <Building2 size={13} className="text-[#f0a35e]" />, 'strip-urban')}
     </section>
   );
 }
@@ -260,13 +172,6 @@ function OverviewPanel() {
       {tab === 'forests' ? <ForestOverview /> : <UrbanOverview />}
     </section>
   );
-}
-
-/** The published-investigation count (the cards below): forest sites and urban areas, from the same registry. */
-function FeaturedCount({ className = '' }: { className?: string }) {
-  const { total, forest, urban } = useFeaturedCounts();
-  if (!total) return null;
-  return <span className={`t-data text-[12px] text-ink-3 ${className}`} data-testid="overview-featured-count">{total} published · {forest} forest · {urban} urban</span>;
 }
 
 function DataSourcesPanel() {
