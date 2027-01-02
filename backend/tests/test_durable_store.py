@@ -347,6 +347,55 @@ def test_availability_round_trip(store):
     assert (imagery.CACHE / f"{key}.json").exists()
 
 
+# ---------------------------------------------------------------------------------------------------- event loop
+@pytest.fixture
+def slow_store(store, monkeypatch):
+    """A store that takes 0.5 s to answer (the Worker or R2 being slow)."""
+    def handler(request):
+        time.sleep(0.5)
+        return store.handler(request)
+
+    monkeypatch.setattr(durable_store, "_transport", httpx.MockTransport(handler))
+    monkeypatch.setattr(analysis, "_service_unavailable", lambda: True)   # stop right after the cache lookup
+    monkeypatch.setattr(imagery, "_service_unavailable", lambda: True)
+    return store
+
+
+def _loop_ticks_during(coro_factory) -> int:
+    """How many 20 ms ticks another coroutine gets while `coro_factory()` runs (a blocked loop gets ~0)."""
+    import asyncio
+
+    async def main():
+        ticks = 0
+        task = asyncio.ensure_future(coro_factory())
+        while not task.done():
+            await asyncio.sleep(0.02)
+            ticks += 1
+        try:
+            await task
+        except Exception:  # noqa: BLE001 — the outcome is not under test here, only the loop
+            pass
+        return ticks
+
+    return asyncio.run(main())
+
+
+def test_a_slow_store_never_blocks_the_event_loop_for_history(slow_store):
+    assert _loop_ticks_during(lambda: analysis.history(AID, B, C)) >= 10
+    assert slow_store.gets("history"), "the store was consulted"
+
+
+def test_a_slow_store_never_blocks_the_event_loop_for_availability(slow_store):
+    assert _loop_ticks_during(lambda: imagery.availability(AID)) >= 10
+    assert slow_store.gets("availability")
+
+
+def test_a_slow_store_never_blocks_the_event_loop_for_a_run(slow_store):
+    context._memory[AID] = dict(CONTEXT)
+    assert _loop_ticks_during(lambda: analysis.run(AID, B, C)) >= 10
+    assert slow_store.gets("results")
+
+
 # ---------------------------------------------------------------------------------------------------- compatibility
 def test_every_backend_key_is_a_valid_worker_store_key():
     js = (Path(__file__).resolve().parents[2] / "cloudflare" / "forest-worker" / "src" / "store.js").read_text(encoding="utf-8")

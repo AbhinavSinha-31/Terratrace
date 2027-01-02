@@ -734,7 +734,7 @@ async def history(aid: str, b: int, c: int) -> dict[str, Any]:
     key = _history_key(aid, b, c)
     if _area_limit(aoi):
         raise HistoryUnavailable(422, "analysis_too_large")
-    cached = _load_history(key)
+    cached = await asyncio.to_thread(_load_history, key)   # may read the durable store: never on the event loop
     if cached:
         return _describe_history(cached, aoi)
     if await asyncio.to_thread(_service_unavailable):
@@ -760,7 +760,7 @@ async def history(aid: str, b: int, c: int) -> dict[str, Any]:
 async def run(aid: str, b: int, c: int, rid: str | None = None) -> dict[str, Any]:
     """Synchronous-style analysis (GET /api/analysis/{aid}): create or join the job and wait for it for at most
     ee_timeout_s. If it is still computing, answer analysis_timeout — the job continues and a Retry joins it."""
-    job = create_job(aid, b, c, rid)
+    job = await asyncio.to_thread(create_job, aid, b, c, rid)   # may read the durable store: never on the event loop
     if job.future is None:   # answered at once from the stored result (never queued)
         return job.envelope or _envelope(aid, job.aoi, b, c, "ERROR", code="analysis_failed")
     try:

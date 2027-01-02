@@ -204,7 +204,7 @@ async def availability(aid: str) -> dict[str, Any]:
     aoi = aoi_doc(aid)
     years = candidate_years()
     key = _cache_key(aid, years)
-    cached = _load(key)
+    cached = await asyncio.to_thread(_load, key)   # may read the durable store: never on the event loop
     if cached:
         return cached
     if await asyncio.to_thread(_service_unavailable):
@@ -319,10 +319,11 @@ async def decide(aid: str, year: int) -> dict[str, Any]:
     Independent of /api/analysis: it does not wait for, or change, any analysis status.
     """
     aoi = aoi_doc(aid)   # AnalysisNotFound -> 404
+    measured = await asyncio.to_thread(cached_availability, aid)   # may read the durable store: never on the event loop
     base: dict[str, Any] = {
         "aoi_id": aid, "year": year, "source": "Earth Engine", "is_analysis": False,
         # Timeline availability (observation coverage) when it has already been measured — never guessed.
-        "imageryStatus": next((e["status"] for e in (cached_availability(aid) or {}).get("years", []) if e["year"] == year), None),
+        "imageryStatus": next((e["status"] for e in (measured or {}).get("years", []) if e["year"] == year), None),
     }
     if year not in candidate_years():
         return _unavailable(base, "INVALID_DATE_RANGE")

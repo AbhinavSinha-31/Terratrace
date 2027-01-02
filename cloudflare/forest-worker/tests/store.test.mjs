@@ -114,6 +114,25 @@ test("a corrupted object (bytes or metadata) is reported, never served, and not 
   assert.equal((await get(mf, "results", key)).data.error.code, "store_corrupt");
 });
 
+test("a damaged body is repaired by the next identical write (not reported as unchanged)", async () => {
+  const bucket = await mf.getR2Bucket("TILES");
+  const key = `repair-2019-2025-${METHOD}`;
+  const doc = ready();
+  assert.equal((await put(mf, "results", key, doc)).status, 201);
+  const rkey = `store/v1/results/${key}.json`;
+  const good = await bucket.head(rkey);
+  await bucket.put(rkey, JSON.stringify(doc).replace("12.5", "99.5"), { customMetadata: good.customMetadata });   // bytes damaged, metadata intact
+  assert.equal((await get(mf, "results", key)).data.error.code, "store_corrupt");
+  const w = await put(mf, "results", key, doc);   // the same document, recomputed byte-identical
+  assert.equal(w.status, 201, JSON.stringify(w.data));
+  assert.equal(w.data.stored, true);
+  const r = await get(mf, "results", key);
+  assert.equal(r.status, 200);
+  assert.equal(r.text, JSON.stringify(doc));
+  // and an intact object is still a no-op
+  assert.equal((await put(mf, "results", key, doc)).data.unchanged, true);
+});
+
 test("integrity on write: a body that does not match its declared SHA-256 is refused", async () => {
   const key = `mismatch-2019-2025-${METHOD}`;
   const w = await put(mf, "results", key, ready(), { sha: sha256("something else") });

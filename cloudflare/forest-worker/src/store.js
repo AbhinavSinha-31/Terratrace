@@ -96,7 +96,9 @@ async function put(request, env, ns, key, rkey) {
   if (bad) return err(bad[0] === "method_mismatch" ? 409 : 422, bad[0], bad[1]);
   let existing = null;
   try { existing = await env.TILES.head(rkey); } catch (e) { console.error(JSON.stringify({ op: "store.head", ns, key, error: String(e?.message || e).slice(0, 200) })); }
-  if (existing?.customMetadata?.sha256 === sha) return json({ stored: false, unchanged: true, sha256: sha, storedAt: existing.customMetadata.storedAt });
+  if (existing?.customMetadata?.sha256 === sha && await bodyMatches(env, rkey, sha, ns, key)) {
+    return json({ stored: false, unchanged: true, sha256: sha, storedAt: existing.customMetadata.storedAt });
+  }
   const meta = {
     schema: STORE_SCHEMA, ns, key, sha256: sha, bytes: String(bytes), version: doc[NAMESPACES[ns].version],
     workerMethod: METHOD_VERSION, storedAt: new Date().toISOString(), ...provenance(request),
@@ -109,6 +111,19 @@ async function put(request, env, ns, key, rkey) {
   }
   console.log(JSON.stringify({ op: "store.put", ns, key, sha256: sha, bytes, replaced: !!existing, producer: meta.producer, engine: meta.engine }));
   return json({ stored: true, replaced: !!existing, sha256: sha, storedAt: meta.storedAt }, 201);
+}
+
+// An identical re-PUT is "unchanged" only if the stored BODY still hashes to its recorded sha: a damaged body with intact
+// metadata is overwritten by the verified new body (repair), instead of being kept forever.
+async function bodyMatches(env, rkey, sha, ns, key) {
+  try {
+    const obj = await env.TILES.get(rkey);
+    if (obj && (await sha256Hex(await obj.text())) === sha) return true;
+  } catch (e) {
+    console.error(JSON.stringify({ op: "store.verify", ns, key, error: String(e?.message || e).slice(0, 200) }));
+  }
+  console.error(JSON.stringify({ op: "store.repair", ns, key }));
+  return false;
 }
 
 async function get(env, ns, key, rkey) {
