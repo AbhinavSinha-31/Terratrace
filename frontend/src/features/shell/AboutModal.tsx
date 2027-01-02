@@ -139,7 +139,7 @@ export function AboutModal() {
         <footer className="flex items-start gap-3 border-t border-line pt-5 text-[11px] leading-relaxed text-ink-3">
           <TerratraceMark size={16} accent={false} />
           <p>
-            TERRATRACE is a university innovation-expo prototype. It is not affiliated with, endorsed by or operated for any government agency, space agency or intergovernmental organisation.
+            TERRATRACE is an independent geospatial monitoring and environmental intelligence platform. It is not affiliated with, endorsed by or operated for any government agency, space agency or intergovernmental organisation.
             It never simulates scientific results: every metric, event and explanation comes from a completed Google Earth Engine analysis of archived satellite data. Without one, only real imagery and the area&apos;s geometry are shown.
           </p>
         </footer>

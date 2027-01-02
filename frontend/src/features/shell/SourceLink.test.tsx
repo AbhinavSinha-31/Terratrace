@@ -27,4 +27,11 @@ describe('GitHub source link', () => {
     expect(screen.getByRole('contentinfo')).toBeTruthy();
     expect(screen.getAllByRole('link')).toHaveLength(1);
   });
+
+  it('the footer states the product positioning, not the old prototype label', () => {
+    render(<SiteFooter />);
+    const footer = screen.getByTestId('site-footer');
+    expect(footer.textContent).toContain('TERRATRACE · Environmental Intelligence Platform');
+    expect(footer.textContent).not.toMatch(/prototype|innovation-expo|university/i);
+  });
 });

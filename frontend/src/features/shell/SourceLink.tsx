@@ -29,7 +29,7 @@ export function SourceLink({ label = 'View on GitHub', className = '', testId }:
 export function SiteFooter({ className = '' }: { className?: string }) {
   return (
     <footer className={`pointer-events-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-none text-ink-4 ${className}`} data-testid="site-footer">
-      <span>TERRATRACE · university innovation-expo prototype</span>
+      <span>TERRATRACE · Environmental Intelligence Platform</span>
       <span aria-hidden="true" className="hidden sm:inline">·</span>
       <SourceLink testId="footer-github-link" />
     </footer>
